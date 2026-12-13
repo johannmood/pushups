@@ -1,0 +1,14 @@
+{
+  "name": "pushups",
+  "version": "1.0.0",
+  "description": "Push-up counter: a phone under you watches your face come closer.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "serve": "node serve.mjs"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.4.0"
+  },
+  "type": "module",
+  "private": true
+}

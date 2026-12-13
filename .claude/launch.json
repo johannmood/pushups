@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "pushups", "runtimeExecutable": "node", "runtimeArgs": ["serve.mjs", "4350"], "port": 4350 }
+  ]
+}
