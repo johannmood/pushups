@@ -20,7 +20,10 @@
 
 <main id="home">
   <header class="top">
-    <span class="label">Liegestütze</span>
+    <div class="seg ex" id="ex" role="group" aria-label="Übung">
+      <button data-ex="push">Liegestütze</button>
+      <button data-ex="crunch">Crunches</button>
+    </div>
     <span class="label" id="date"></span>
   </header>
 
@@ -37,7 +40,17 @@
   </section>
 
   <button class="start" id="start">Satz starten</button>
-  <p class="hint center">Handy flach unter dein Gesicht legen, Bildschirm nach oben.</p>
+  <p class="hint center" id="start-hint">Handy flach unter dein Gesicht legen, Bildschirm nach oben.</p>
+
+  <section class="plan" id="plan">
+    <h2>Plan zu 100 am Stück</h2>
+    <p class="plan-title"><b id="plan-title"></b> <span id="plan-when"></span></p>
+    <p class="plan-sets" id="plan-sets"></p>
+    <p class="hint" id="plan-info"></p>
+    <div class="bar"><i id="plan-bar"></i></div>
+    <p class="hint plan-est" id="plan-est"></p>
+    <button class="start" id="plan-start">Test starten</button>
+  </section>
 
   <section>
     <h2>Heute</h2>
@@ -49,10 +62,24 @@
     <div class="chart" id="chart"></div>
   </section>
 
+  <section class="photos" id="photos">
+    <h2>Fotos</h2>
+    <div class="compare" id="compare" hidden>
+      <figure><img id="cmp-a" alt="Älteres Foto"><figcaption id="cmp-a-cap"></figcaption></figure>
+      <figure><img id="cmp-b" alt="Neuestes Foto"><figcaption id="cmp-b-cap"></figcaption></figure>
+    </div>
+    <div class="thumbs" id="thumbs"></div>
+    <p class="hint" id="photo-hint"></p>
+    <div class="pair photo-buttons">
+      <button id="photo-take">Foto machen</button>
+      <label class="btn">Aus Fotos wählen<input type="file" id="photo-pick" accept="image/*" hidden></label>
+    </div>
+  </section>
+
   <section class="settings" id="push">
     <h2>Mitteilungen</h2>
     <div class="row">
-      <span>Erinnerung, wenn das Ziel offen ist</span>
+      <span>Erinnerung, wenn ein Ziel offen ist</span>
       <div class="pair">
         <input type="time" id="remind-at" value="18:00" aria-label="Uhrzeit der Erinnerung">
         <button class="toggle" id="remind-on" aria-pressed="false" aria-label="Erinnerung"></button>
@@ -75,7 +102,7 @@
   <section class="settings">
     <h2>Einstellungen</h2>
     <div class="row">
-      <span>Tagesziel</span>
+      <span id="goal-label">Tagesziel</span>
       <div class="stepper">
         <button data-goal="-10" aria-label="Ziel kleiner">−</button>
         <output id="goal">50</output>
@@ -83,7 +110,7 @@
       </div>
     </div>
     <div class="row">
-      <span>Wie tief</span>
+      <span id="depth-label">Wie tief</span>
       <div class="seg" id="depth">
         <button data-depth="locker">locker</button>
         <button data-depth="normal">normal</button>
@@ -108,7 +135,7 @@
     </div>
   </section>
 
-  <p class="foot">Die Kamera läuft nur während eines Satzes, kein Bild wird gespeichert oder gesendet. Deine Sätze bleiben auf diesem Handy. Mit Mitteilungen geht nur der Tagesstand (Zahl, Ziel, Serie) an ein Skript in deinem Google-Konto.<span id="version"></span></p>
+  <p class="foot">Beim Zählen läuft die Kamera nur während eines Satzes, kein Bild wird gespeichert oder gesendet. Deine Sätze und Fotos bleiben auf diesem Handy. Mit Mitteilungen geht nur der Tagesstand (Zahl, Ziel, Serie) an ein Skript in deinem Google-Konto.<span id="version"></span></p>
 </main>
 
 <section id="train" class="screen" hidden>
@@ -116,6 +143,7 @@
     <video id="video" playsinline muted></video>
     <canvas id="overlay"></canvas>
   </div>
+  <p class="plan-line" id="plan-line" hidden></p>
   <p class="status" id="status">Kamera startet</p>
   <div class="ring">
     <svg viewBox="0 0 100 100" aria-hidden="true">
@@ -126,7 +154,37 @@
   </div>
   <p class="rejected" id="rejected"></p>
   <pre class="debug" id="readout" hidden></pre>
-  <button class="finish" id="finish">Fertig</button>
+  <div class="finish-row">
+    <button class="ghost" id="stop-workout" hidden>Training beenden</button>
+    <button class="finish" id="finish">Fertig</button>
+  </div>
+</section>
+
+<section id="photo" class="screen photo-screen" hidden>
+  <video id="photo-video" playsinline muted></video>
+  <img id="photo-ghost" alt="" hidden>
+  <img id="photo-shot" alt="Aufgenommenes Foto" hidden>
+  <div class="photo-count" id="photo-count"></div>
+  <p class="photo-hint" id="photo-tip">Handy anlehnen, zurücktreten. Das letzte Foto liegt blass darüber, damit du gleich stehst.</p>
+  <div class="photo-bar" id="photo-bar">
+    <button class="ghost" id="photo-cancel">Abbrechen</button>
+    <button class="shutter" id="photo-shoot">Auslöser, 10 s</button>
+    <button class="ghost" id="photo-ghost-on" aria-pressed="true">Umriss</button>
+  </div>
+  <div class="photo-bar" id="photo-review" hidden>
+    <button class="ghost" id="photo-again">Nochmal</button>
+    <button class="shutter" id="photo-keep">Behalten</button>
+  </div>
+</section>
+
+<section id="viewer" class="screen viewer" hidden>
+  <img id="viewer-img" alt="Fortschrittsfoto">
+  <p class="sub" id="viewer-cap"></p>
+  <div class="photo-bar">
+    <button class="ghost" id="viewer-del">Löschen</button>
+    <button id="viewer-share">Teilen</button>
+    <button class="ghost" id="viewer-close">Schließen</button>
+  </div>
 </section>
 
 <section id="done" class="screen" hidden>

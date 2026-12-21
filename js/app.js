@@ -1,24 +1,61 @@
 import { createCounter, DEPTH } from './counter.js';
+import { createCrunchCounter, TOP } from './crunch.js';
 import * as store from './store.js';
 import * as notify from './notify.js';
+import * as plan from './plan.js';
+import * as photos from './photos.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const SIM = params.get('sim'); // ?sim=reps plays a made-up set, for testing
+const REST_OVERRIDE = params.has('rest') ? Number(params.get('rest')) : null; // ?rest=3, for testing
 
 const DEPTH_HINT = {
   locker: 'Gezählt wird ab 55 % der Höhe, die dein Gesicht mit gestreckten Armen hat. Etwa Ellbogen im rechten Winkel.',
   normal: 'Gezählt wird ab 45 % der Höhe mit gestreckten Armen. Etwas tiefer als der rechte Winkel.',
   streng: 'Gezählt wird ab 35 % der Höhe mit gestreckten Armen. Brust fast am Boden.',
 };
+const TOP_HINT = {
+  locker: 'Gezählt wird ab 70 % der Höhe, die du am Anfang gehalten hast.',
+  normal: 'Gezählt wird ab 85 % der Höhe, die du am Anfang gehalten hast.',
+  streng: 'Gezählt wird erst, wenn du fast so hoch kommst wie am Anfang.',
+};
 const WEEKDAY = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+
+// The two exercises. The texts on the set screen differ; counting, history,
+// goal and streak work the same way for both.
+const EX = {
+  push: {
+    one: 'Liegestütz', many: 'Liegestütze',
+    hint: 'Handy flach unter dein Gesicht legen, Bildschirm nach oben.',
+    search: 'Handy flach unter dein Gesicht. Arme strecken, kurz still halten.',
+    again: 'Arme strecken, kurz still halten',
+    go: 'Runter, bis der Ring voll ist',
+    afterRep: 'Runter, bis der Ring voll ist',
+    shallow: 'Zu flach, nicht gezählt',
+  },
+  crunch: {
+    one: 'Crunch', many: 'Crunches',
+    hint: 'Handy an deine Füße stellen, gegen etwas gelehnt, Bildschirm zu dir. Am Anfang hochkommen und kurz still halten.',
+    search: 'Handy an deine Füße, Bildschirm zu dir. Hochkommen, Gesicht zur Kamera, kurz still halten.',
+    again: 'Hochkommen, kurz still halten',
+    go: 'Ablegen, dann hoch, bis der Ring voll ist',
+    afterRep: 'Ablegen',
+    shallow: 'Nicht hoch genug, nicht gezählt',
+  },
+};
+const exNow = () => store.settings().ex === 'crunch' ? 'crunch' : 'push';
 
 // ---------- Home ----------
 
 function renderHome() {
-  const st = store.stats();
   const s = store.settings();
-  $('date').textContent = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+  const ex = exNow();
+  const st = store.stats(Date.now(), ex);
+  for (const b of $('ex').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.ex === ex));
+  $('start-hint').textContent = EX[ex].hint;
+  $('plan').hidden = ex !== 'push';
+  $('date').textContent = new Date().toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' });
   $('today-n').textContent = st.today;
   const left = st.goal - st.today;
   $('today-goal').textContent = left > 0 ? `von ${st.goal} heute, noch ${left}` : `von ${st.goal} heute, Ziel erreicht`;
@@ -76,13 +113,428 @@ function renderHome() {
   line.style.bottom = `calc(20px + (100% - 20px) * ${st.goal / max})`;
   chart.append(line);
 
-  $('goal').textContent = s.goal;
-  for (const b of $('depth').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.depth === s.depth));
-  $('depth-hint').textContent = DEPTH_HINT[s.depth];
+  $('goal').textContent = st.goal;
+  $('goal-label').textContent = `Tagesziel ${EX[ex].many}`;
+  $('depth-label').textContent = ex === 'crunch' ? 'Wie hoch' : 'Wie tief';
+  const strict = ex === 'crunch' ? s.crunchTop : s.depth;
+  for (const b of $('depth').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.depth === strict));
+  $('depth-hint').textContent = (ex === 'crunch' ? TOP_HINT : DEPTH_HINT)[strict];
   $('debug').setAttribute('aria-pressed', String(s.debug));
   $('trace-row').hidden = !s.debug;
   renderPush();
+  renderPlan();
+  renderPhotos();
   notify.changed();
+}
+
+for (const b of $('ex').querySelectorAll('button')) {
+  b.onclick = () => { store.setSetting('ex', b.dataset.ex); renderHome(); };
+}
+
+// ---------- Photos ----------
+
+let photoList = [];
+const photoUrls = new Map(); // at -> object URL
+let compareAt = null;        // the older photo to compare with the newest
+const fmtDate = t => new Date(t).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric', year: 'numeric' });
+
+function urlOf(p) {
+  if (!photoUrls.has(p.at)) photoUrls.set(p.at, URL.createObjectURL(p.blob));
+  return photoUrls.get(p.at);
+}
+
+function captionOf(p) {
+  const best = store.bestSetUntil(p.at);
+  return best ? `${fmtDate(p.at)} · ${best} Liegestütze am Stück` : fmtDate(p.at);
+}
+
+async function renderPhotos() {
+  try { photoList = await photos.list(); } catch { photoList = []; }
+  for (const [at, url] of photoUrls) {
+    if (!photoList.some(p => p.at === at)) { URL.revokeObjectURL(url); photoUrls.delete(at); }
+  }
+  const newest = photoList.at(-1);
+  if (!photoList.some(p => p.at === compareAt)) compareAt = photoList[0]?.at ?? null;
+  $('compare').hidden = !newest;
+  if (newest) {
+    const older = photoList.find(p => p.at === compareAt);
+    const one = photoList.length === 1 || older === newest;
+    const a = one ? newest : older;
+    $('cmp-a').src = urlOf(a);
+    $('cmp-a').onclick = () => openViewer(a);
+    $('cmp-a-cap').textContent = captionOf(a);
+    $('cmp-b').closest('figure').hidden = one;
+    if (!one) {
+      $('cmp-b').src = urlOf(newest);
+      $('cmp-b').onclick = () => openViewer(newest);
+      $('cmp-b-cap').textContent = captionOf(newest);
+    }
+  }
+  const thumbs = $('thumbs');
+  thumbs.replaceChildren();
+  if (photoList.length > 2) {
+    for (const p of photoList.slice(0, -1).reverse()) {
+      const b = document.createElement('button');
+      b.setAttribute('aria-pressed', String(p.at === compareAt));
+      b.setAttribute('aria-label', `Mit Foto vom ${fmtDate(p.at)} vergleichen`);
+      const img = document.createElement('img');
+      img.src = urlOf(p);
+      img.alt = '';
+      b.append(img);
+      b.onclick = () => { compareAt = p.at; renderPhotos(); };
+      thumbs.append(b);
+    }
+  }
+  const days = newest ? Math.floor((Date.now() - newest.at) / 864e5) : null;
+  $('photo-hint').textContent = !newest
+    ? 'Alle zwei Wochen ein Foto zeigt, was sich tut. Gleiche Stelle, gleiches Licht. Die Fotos bleiben nur auf diesem Handy, auch nicht in der Sicherung.'
+    : photoList.length === 1
+      ? `Erstes Foto vom ${fmtDate(newest.at)}. In zwei Wochen das nächste, dann siehst du sie nebeneinander.`
+      : days >= 14
+        ? `Letztes Foto vor ${days} Tagen. Zeit für ein neues.`
+        : `${photoList.length} Fotos. ${photoList.length > 2 ? 'Tipp auf ein kleines, um es neben das neueste zu stellen. ' : ''}Tipp auf ein Foto für groß, Teilen oder Löschen.`;
+}
+
+let shot = null; // { blob, url } waiting for "Behalten"
+let countdown = null;
+
+async function openPhoto() {
+  show('photo');
+  $('photo-review').hidden = true;
+  $('photo-bar').hidden = false;
+  $('photo-shot').hidden = true;
+  $('photo-count').textContent = '';
+  $('photo-tip').hidden = false;
+  const last = photoList.at(-1);
+  const ghostOn = !!last && $('photo-ghost-on').getAttribute('aria-pressed') !== 'false';
+  $('photo-ghost-on').hidden = !last;
+  $('photo-ghost').hidden = !ghostOn;
+  if (last) $('photo-ghost').src = urlOf(last);
+  $('photo-tip').textContent = last
+    ? 'Handy anlehnen, zurücktreten. Das letzte Foto liegt blass darüber, damit du gleich stehst.'
+    : 'Handy anlehnen, zurücktreten, bis du ganz zu sehen bist. Der Auslöser wartet 10 Sekunden.';
+  unlockAudio();
+  try {
+    await photos.openCamera($('photo-video'));
+  } catch (err) {
+    const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+    $('photo-tip').textContent = denied ? 'Kein Kamerazugriff. In den Einstellungen erlauben.' : `Kamera geht nicht: ${err.message || err}`;
+  }
+}
+
+function closePhoto() {
+  clearInterval(countdown);
+  countdown = null;
+  photos.closeCamera($('photo-video'));
+  if (shot) { URL.revokeObjectURL(shot.url); shot = null; }
+  renderHome();
+  show('home');
+}
+
+$('photo-take').onclick = openPhoto;
+$('photo-cancel').onclick = closePhoto;
+$('photo-ghost-on').onclick = e => {
+  const on = e.currentTarget.getAttribute('aria-pressed') === 'false';
+  e.currentTarget.setAttribute('aria-pressed', String(on));
+  $('photo-ghost').hidden = !on;
+};
+$('photo-shoot').onclick = () => {
+  if (countdown) { // a second tap stops the timer
+    clearInterval(countdown);
+    countdown = null;
+    $('photo-count').textContent = '';
+    $('photo-shoot').textContent = 'Auslöser, 10 s';
+    return;
+  }
+  unlockAudio();
+  let left = 10;
+  $('photo-count').textContent = left;
+  $('photo-shoot').textContent = 'Stopp';
+  $('photo-tip').hidden = true;
+  countdown = setInterval(async () => {
+    left--;
+    if (left > 0) {
+      $('photo-count').textContent = left;
+      beep(left <= 3 ? 880 : 660, 80);
+      return;
+    }
+    clearInterval(countdown);
+    countdown = null;
+    $('photo-count').textContent = '';
+    $('photo-shoot').textContent = 'Auslöser, 10 s';
+    beep(1200, 120);
+    try {
+      const blob = await photos.grab($('photo-video'));
+      shot = { blob, url: URL.createObjectURL(blob) };
+      $('photo-shot').src = shot.url;
+      $('photo-shot').hidden = false;
+      $('photo-ghost').hidden = true;
+      $('photo-bar').hidden = true;
+      $('photo-review').hidden = false;
+    } catch (err) {
+      $('photo-tip').hidden = false;
+      $('photo-tip').textContent = `Foto ging nicht: ${err.message || err}`;
+    }
+  }, 1000);
+};
+$('photo-again').onclick = () => {
+  if (shot) { URL.revokeObjectURL(shot.url); shot = null; }
+  $('photo-shot').hidden = true;
+  $('photo-review').hidden = true;
+  $('photo-bar').hidden = false;
+  $('photo-ghost').hidden = !(photoList.length && $('photo-ghost-on').getAttribute('aria-pressed') !== 'false');
+};
+$('photo-keep').onclick = async () => {
+  if (!shot) return;
+  try {
+    const at = await photos.add(shot.blob);
+    compareAt = photoList[0]?.at ?? at;
+  } catch (err) {
+    alert(`Nicht gespeichert: ${err.message || err}`);
+  }
+  closePhoto();
+  $('photos').scrollIntoView();
+};
+$('photo-pick').onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const blob = await photos.fromFile(f);
+    // the photo's own date when the phone tells it (an older one), else now
+    const at = f.lastModified && f.lastModified < Date.now() - 6e4 ? f.lastModified : Date.now();
+    await photos.add(blob, at);
+    await renderPhotos();
+    $('photos').scrollIntoView();
+  } catch (err) {
+    alert(`Nicht gespeichert: ${err.message || err}`);
+  }
+};
+
+let viewing = null;
+function openViewer(p) {
+  viewing = p;
+  $('viewer-img').src = urlOf(p);
+  $('viewer-cap').textContent = captionOf(p);
+  show('viewer');
+}
+$('viewer-close').onclick = () => { show('home'); $('photos').scrollIntoView(); };
+$('viewer-share').onclick = async () => {
+  if (!viewing) return;
+  const file = new File([viewing.blob], `fortschritt-${store.dayKey(viewing.at)}.jpg`, { type: 'image/jpeg' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); } catch {}
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = urlOf(viewing);
+  a.download = file.name;
+  a.click();
+};
+$('viewer-del').onclick = async () => {
+  if (!viewing || !confirm(`Foto vom ${fmtDate(viewing.at)} löschen? Es ist dann weg.`)) return;
+  await photos.remove(viewing.at);
+  viewing = null;
+  await renderPhotos();
+  show('home');
+  $('photos').scrollIntoView();
+};
+
+// ---------- Plan zu 100 ----------
+
+const LONG_DAY = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+
+function setsText(t) {
+  return `${t.slice(0, 4).join(' · ')} · max (mind. ${t[4]})`;
+}
+
+function whenText(n) {
+  if (n.waitDays <= 0) return 'heute dran';
+  if (n.waitDays === 1) return 'morgen dran, heute Ruhetag';
+  const [y, m, d] = n.dueDay.split('-').map(Number);
+  return `dran am ${LONG_DAY[new Date(y, m - 1, d).getDay()]}`;
+}
+
+// "heute", "morgen", "am Mittwoch"
+function whenShort(n) {
+  return n.waitDays <= 0 ? 'heute' : n.waitDays === 1 ? 'morgen' : whenText(n).replace('dran ', '');
+}
+
+function renderPlan() {
+  const n = plan.next(store.planSessions());
+  const TEST_TITLE = { first: 'Erst ein Test', every: 'Zeit für einen Test', break: 'Nach der Pause: ein Test', goal: 'Versuch auf 100' };
+  if (n.kind === 'test') {
+    $('plan-title').textContent = TEST_TITLE[n.why];
+    $('plan-when').textContent = n.why === 'first' ? '' : whenText(n);
+    $('plan-sets').textContent = 'Ein Satz, so viele wie möglich am Stück.';
+    $('plan-info').textContent = n.why === 'first'
+      ? 'Daraus rechnet die App deine Sätze. Danach 3 Trainings pro Woche mit einem Ruhetag dazwischen, alle 6 Trainings ein neuer Test.'
+      : 'Der Test zeigt, wo du stehst. Danach passt sich der Plan an.';
+    $('plan-start').textContent = 'Test starten';
+  } else {
+    $('plan-title').textContent = `Training ${n.number}`;
+    $('plan-when').textContent = whenText(n);
+    $('plan-sets').textContent = setsText(n.targets);
+    $('plan-info').textContent = `5 Sätze, ${n.rest} s Pause dazwischen, der App folgen.`
+      + (n.repeat ? ' Dieselben Ziele wie beim letzten Mal.' : '')
+      + (n.testIn === 1 ? ' Danach ein Test.' : ` Test in ${n.testIn} Trainings.`);
+    $('plan-start').textContent = 'Training starten';
+  }
+  const est = n.est == null ? 0 : Math.round(n.est);
+  $('plan-bar').style.width = `${Math.min(100, (n.best / plan.GOAL) * 100)}%`;
+  $('plan-est').textContent = n.reached
+    ? `Geschafft: ${n.best} am Stück.`
+    : n.est == null ? 'Bisher kein Test.' : `Am Stück bisher ${n.best}, jetzt geschätzt ${est}. Ziel ${plan.GOAL}.`;
+}
+
+// ---------- A guided training ----------
+// One tap, then the app leads: a set with a target ends by itself when it is
+// reached, a rest counts down, the next set starts. The camera stays on
+// throughout. The last set (and a test) is as many as possible: it ends when
+// you stop (face gone for a few seconds) or on "Satz beenden".
+
+let workout = null;
+let audio = null;
+
+function unlockAudio() {
+  try {
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume?.();
+  } catch {}
+}
+
+function beep(freq = 880, ms = 160) {
+  if (!audio) return;
+  try {
+    const t = audio.currentTime, o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.3, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+    o.connect(g).connect(audio.destination);
+    o.start(t);
+    o.stop(t + ms / 1000 + 0.02);
+  } catch {}
+}
+
+function workoutTarget() {
+  if (!workout || workout.kind === 'test') return null;
+  return workout.i < plan.SETS - 1 ? workout.targets[workout.i] : null;
+}
+
+function planLine() {
+  if (!workout) return '';
+  if (workout.kind === 'test') return 'Test: so viele wie möglich am Stück';
+  const i = workout.i;
+  return i < plan.SETS - 1
+    ? `Satz ${i + 1} von ${plan.SETS} · Ziel ${workout.targets[i]}`
+    : `Satz ${plan.SETS} von ${plan.SETS} · so viele wie möglich, mind. ${workout.targets[i]}`;
+}
+
+function startWorkout() {
+  if (session || workout) return;
+  const n = plan.next(store.planSessions());
+  if (n.kind === 'train' && n.waitDays > 0 && !confirm('Heute ist Ruhetag. Die Muskeln werden in der Pause stärker. Trotzdem trainieren?')) return;
+  unlockAudio();
+  workout = {
+    kind: n.kind,
+    targets: n.kind === 'train' ? n.targets : [null],
+    rest: n.kind === 'train' ? REST_OVERRIDE ?? n.rest : 0,
+    number: n.number,
+    i: 0,
+    done: [],
+    at: Date.now(),
+    cam: null,
+    timer: null,
+  };
+  startSet();
+}
+
+function startRest() {
+  const w = workout;
+  const ms = w.rest * 1000;
+  const end = Date.now() + ms;
+  $('train').classList.add('resting');
+  $('rejected').textContent = '';
+  $('plan-line').textContent = 'Pause';
+  const next = w.i < plan.SETS - 1
+    ? `Gleich Satz ${w.i + 1}: ${w.targets[w.i]}`
+    : `Gleich der letzte Satz: so viele wie möglich, mindestens ${w.targets[w.i]}`;
+  setStatus(next);
+  $('finish').textContent = 'Weiter';
+  const tickRest = () => {
+    if (workout !== w) return;
+    const left = Math.max(0, end - Date.now());
+    $('count').textContent = String(Math.ceil(left / 1000));
+    setRing(left / ms);
+    if (left <= 3000 && left > 0 && !w.ticked?.[Math.ceil(left / 1000)]) {
+      (w.ticked ??= {})[Math.ceil(left / 1000)] = true;
+      beep(660, 90);
+    }
+    if (left <= 0) { endRest(); return; }
+    w.timer = setTimeout(tickRest, 200);
+  };
+  w.ticked = {};
+  tickRest();
+}
+
+function endRest() {
+  if (!workout || session) return;
+  clearTimeout(workout.timer);
+  $('train').classList.remove('resting');
+  beep(990, 220);
+  startSet();
+}
+
+// After each set of a training: on to the rest, or the end.
+function workoutSetDone(count, stop) {
+  const w = workout;
+  w.done.push(count);
+  if (stop || w.i >= w.targets.length - 1) { finishWorkout(); return; }
+  w.i++;
+  startRest();
+}
+
+function stopWorkout() {
+  if (!workout) return;
+  if (session && !session.over) finishSet(true);
+  else finishWorkout();
+}
+
+function finishWorkout() {
+  const w = workout;
+  if (!w) return;
+  clearTimeout(w.timer);
+  w.cam?.();
+  workout = null;
+  letSleep();
+  $('train').classList.remove('resting');
+  $('plan-line').hidden = true;
+  $('stop-workout').hidden = true;
+  $('finish').textContent = 'Fertig';
+  if (!w.done.some(n => n > 0)) { renderHome(); show('home'); return; }
+  const rec = { at: w.at, kind: w.kind, done: w.done };
+  if (w.kind === 'train') rec.targets = w.targets;
+  store.addPlanSession(rec);
+  const n = plan.next(store.planSessions());
+  const total = w.done.reduce((a, b) => a + b, 0);
+  $('again').hidden = true;
+  if (w.kind === 'test') {
+    $('done-n').textContent = w.done[0];
+    $('done-sub').textContent = 'am Stück, Test';
+    $('done-today').textContent = n.reached
+      ? '100 am Stück. Ziel erreicht!'
+      : `Nächstes Training ${whenShort(n)}: ${setsText(n.targets)}`;
+  } else {
+    $('done-n').textContent = total;
+    $('done-sub').textContent = `Training ${w.number}: ${w.done.join(' · ')}`;
+    const ok = plan.met(rec);
+    $('done-today').textContent = n.reached
+      ? '100 am Stück. Ziel erreicht!'
+      : (ok ? 'Alles geschafft, nächstes Mal etwas mehr. ' : 'Nicht ganz, nächstes Mal dasselbe noch einmal. ')
+        + (n.kind === 'test' ? 'Als Nächstes ein Test.' : `Nächstes Training ${whenShort(n)}.`);
+  }
+  show('done');
 }
 
 // ---------- Mitteilungen ----------
@@ -103,7 +555,7 @@ function renderPush() {
     if (support === 'browser') hint = 'Geht nur in der App vom Home-Bildschirm. In Safari: Teilen, dann "Zum Home-Bildschirm".';
     else if (support === 'denied') hint = 'Mitteilungen sind für diese App aus. Einschalten in den iOS-Einstellungen unter Mitteilungen.';
     else if (support === 'none') hint = 'Dieses Gerät kann keine Mitteilungen von Web-Apps.';
-    else if (!sub) hint = 'Kommt nur, wenn das Tagesziel zur Uhrzeit noch offen ist. Die Serie-Warnung nur, wenn es eine Serie gibt.';
+    else if (!sub) hint = 'Kommt nur, wenn ein Tagesziel zur Uhrzeit noch offen ist. Die Serie-Warnung nur, wenn es eine Serie gibt.';
     else hint = 'Kommt höchstens einmal am Tag je Art, bis zu 15 Minuten nach der Uhrzeit.';
   }
   $('push-hint').textContent = hint;
@@ -146,13 +598,14 @@ $('push-test').onclick = async e => {
 
 for (const b of document.querySelectorAll('[data-goal]')) {
   b.onclick = () => {
-    const g = Math.max(10, Math.min(1000, store.settings().goal + Number(b.dataset.goal)));
-    store.setSetting('goal', g);
+    const key = exNow() === 'crunch' ? 'goalCrunch' : 'goal';
+    const g = Math.max(10, Math.min(1000, store.settings()[key] + Number(b.dataset.goal)));
+    store.setSetting(key, g);
     renderHome();
   };
 }
 for (const b of $('depth').querySelectorAll('button')) {
-  b.onclick = () => { store.setSetting('depth', b.dataset.depth); renderHome(); };
+  b.onclick = () => { store.setSetting(exNow() === 'crunch' ? 'crunchTop' : 'depth', b.dataset.depth); renderHome(); };
 }
 $('debug').onclick = () => { store.setSetting('debug', !store.settings().debug); renderHome(); };
 
@@ -194,7 +647,7 @@ $('import').onchange = async e => {
 // ---------- Screens ----------
 
 function show(id) {
-  for (const s of ['home', 'train', 'done']) $(s).hidden = s !== id;
+  for (const s of ['home', 'train', 'done', 'photo', 'viewer']) $(s).hidden = s !== id;
   window.scrollTo(0, 0);
 }
 
@@ -232,10 +685,15 @@ function setRing(fraction, deep) {
 
 function handle(e) {
   const c = session.counter.state;
+  const T = EX[session.ex];
   switch (e.type) {
     case 'calibrated':
       session.start ??= Date.now();
-      session.restingStatus = 'Runter, bis der Ring voll ist';
+      session.restingStatus = T.go;
+      setStatus(session.restingStatus);
+      break;
+    case 'down':
+      session.restingStatus = 'Hoch, bis der Ring voll ist';
       setStatus(session.restingStatus);
       break;
     case 'deep':
@@ -246,12 +704,18 @@ function handle(e) {
       const el = $('count');
       el.textContent = e.count;
       el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
-      session.restingStatus = 'Runter, bis der Ring voll ist';
+      session.restingStatus = T.afterRep;
       setStatus(session.restingStatus);
+      const target = workoutTarget();
+      if (target != null && e.count >= target) {
+        beep(990, 200);
+        finishSet();
+        return;
+      }
       break;
     }
     case 'shallow':
-      flash('Zu flach, nicht gezählt');
+      flash(T.shallow);
       break;
     case 'notTop':
       flash('Nicht ganz hoch, nicht gezählt');
@@ -302,7 +766,9 @@ function watchLight(t, f, c) {
   L.t0 ??= t;
   // A face missing right above the phone (too close to see) is no sign of
   // poor light, so those frames are left out.
-  if (f.size != null || !(c.d != null && c.d <= 0.6)) L.frames.push({ t, hit: f.size != null });
+  // Lying back in a crunch hides the face too.
+  const expectLost = session.ex === 'crunch' ? c.phase === 'down' : (c.d != null && c.d <= 0.6);
+  if (f.size != null || !expectLost) L.frames.push({ t, hit: f.size != null });
   while (L.frames.length && t - L.frames[0].t > 1000) L.frames.shift();
   L.lumaAll = L.lumaAll == null ? f.luma : L.lumaAll + 0.1 * (f.luma - L.lumaAll);
   if (f.size != null) {
@@ -332,14 +798,15 @@ function record(t, f, c) {
   if (tr.length >= TRACE_MAX) return;
   session.t0 ??= t;
   const r = (x, k) => (x == null ? null : Math.round(x * k) / k);
-  tr.push([Math.round(t - session.t0), r(f.size, 1e4), r(f.score, 100), r(c.d, 1e3), c.phase[0], Math.round(f.luma || 0), session.light.on ? 1 : 0, f.clipped ? 1 : 0]);
+  tr.push([Math.round(t - session.t0), r(f.size, 1e4), r(f.score, 100), r(c.d ?? c.h, 1e3), c.phase[0], Math.round(f.luma || 0), session.light.on ? 1 : 0, f.clipped ? 1 : 0]);
 }
 
 function saveTrace(s) {
   try {
     const c = s.counter.state;
     localStorage.setItem(TRACE_KEY, JSON.stringify({
-      app: 'pushups', kind: 'trace', start: s.start ?? Date.now(), depth: store.settings().depth,
+      app: 'pushups', kind: 'trace', ex: s.ex, start: s.start ?? Date.now(),
+      depth: s.ex === 'crunch' ? store.settings().crunchTop : store.settings().depth,
       count: c.count, rejected: c.rejected, ref: c.ref, light: s.light.why || null,
       columns: ['ms', 'size', 'score', 'd', 'phase', 'luma', 'lit', 'clipped'],
       frames: s.trace,
@@ -350,7 +817,7 @@ function saveTrace(s) {
 function onFrame(t, f) {
   if (!session || session.over) return;
   watchLight(t, f, session.counter.state);
-  for (const e of session.counter.update(t, f.size, f.clipped)) {
+  for (const e of session.counter.update(t, f.size, f.clipped, f.y)) {
     handle(e);
     if (session.over) return;
   }
@@ -362,15 +829,15 @@ function onFrame(t, f) {
   if (c.phase === 'search' || c.phase === 'calib') {
     if (session.shown !== c.phase) {
       session.shown = c.phase;
-      session.restingStatus = c.phase === 'search'
-        ? 'Handy flach unter dein Gesicht. Arme strecken, kurz still halten.'
-        : 'Still halten';
+      session.restingStatus = c.phase === 'search' ? EX[session.ex].search : 'Still halten';
       setStatus(session.restingStatus);
     }
     setRing(c.phase === 'calib' ? c.calibProgress : 0);
   } else if (c.phase === 'rest') {
     setStatus('Wieder ganz hoch, dann weiter');
     setRing(0);
+  } else if (session.ex === 'crunch') {
+    setRing(c.phase === 'up' ? 1 : (c.h ?? 0) / c.top, c.phase === 'up');
   } else {
     const fill = (1 - c.d) / (1 - c.deep);
     setRing(c.phase === 'bottom' ? 1 : fill, c.phase === 'bottom');
@@ -384,7 +851,7 @@ function onFrame(t, f) {
     const L = session.light;
     $('readout').textContent = [
       `${c.phase}`,
-      `Höhe ${c.d == null ? '-' : c.d.toFixed(2)}`,
+      `Höhe ${(c.d ?? c.h) == null ? '-' : (c.d ?? c.h).toFixed(2)}`,
       `Gesicht ${f.size == null ? '-' : f.size.toFixed(3)}`,
       `sicher ${f.size == null ? '-' : f.score.toFixed(2)}`,
       `oben ${c.ref == null ? '-' : c.ref.toFixed(3)}`,
@@ -409,8 +876,10 @@ function drawBox(box) {
 
 async function startSet() {
   const s = store.settings();
+  const ex = workout ? 'push' : exNow();
   session = {
-    counter: createCounter({ deep: DEPTH[s.depth] }),
+    ex,
+    counter: ex === 'crunch' ? createCrunchCounter({ top: TOP[s.crunchTop] }) : createCounter({ deep: DEPTH[s.depth] }),
     start: null,
     stop: null,
     over: false,
@@ -422,22 +891,28 @@ async function startSet() {
     restingStatus: '',
     shown: null,
   };
-  $('train').classList.remove('lit');
+  $('train').classList.remove('lit', 'resting');
   if (Date.now() < litUntil) setLit(true, 'vorher dunkel');
+  $('plan-line').hidden = !workout;
+  $('plan-line').textContent = planLine();
+  $('stop-workout').hidden = !workout;
+  $('finish').textContent = workout ? 'Satz beenden' : 'Fertig';
   $('count').textContent = '0';
   $('rejected').textContent = '';
   $('readout').hidden = !s.debug;
   $('readout').textContent = '';
   setRing(0);
-  setStatus('Kamera startet');
+  setStatus(workout?.cam ? EX.push.again : 'Kamera startet');
   show('train');
   keepAwake();
 
   const mine = session;
+  if (workout?.cam) return; // the camera is still running from the last set
   try {
     if (SIM) {
       const { simulate } = await import('./sim.js');
-      mine.stop = simulate(SIM, onFrame);
+      const stopSim = simulate(ex === 'crunch' && !SIM.startsWith('crunch') ? 'crunch' : SIM, onFrame);
+      if (workout) workout.cam = stopSim; else mine.stop = stopSim;
       return;
     }
     const t = await tracker();
@@ -445,7 +920,8 @@ async function startSet() {
     const [detector] = await Promise.all([t.loadDetector(), t.startCamera(video)]);
     if (mine.over) { t.stopCamera(video); return; }
     const stopTrack = t.track(video, detector, onFrame);
-    mine.stop = () => { stopTrack(); t.stopCamera(video); };
+    const stopCam = () => { stopTrack(); t.stopCamera(video); };
+    if (workout && !workout.cam) workout.cam = stopCam; else mine.stop = stopCam;
   } catch (err) {
     console.error(err);
     const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
@@ -455,42 +931,60 @@ async function startSet() {
   }
 }
 
-function finishSet() {
+function finishSet(stop = false) {
   if (!session || session.over) return;
   const s = session;
   s.over = true;
   clearTimeout(s.flashTimer);
   s.stop?.();
-  letSleep();
+  if (!workout) letSleep();
   if (s.trace.length) saveTrace(s);
   const { count, rejected } = s.counter.state;
+  if (workout) {
+    if (count || rejected) {
+      store.addSet({ start: s.start ?? Date.now(), end: Date.now(), n: count, rejected });
+      notify.changed();
+    }
+    session = null;
+    workoutSetDone(count, stop);
+    return;
+  }
   if (!count && !rejected) {
     session = null;
     renderHome();
     show('home');
     return;
   }
-  store.addSet({ start: s.start ?? Date.now(), end: Date.now(), n: count, rejected });
+  store.addSet({ start: s.start ?? Date.now(), end: Date.now(), n: count, rejected, ...(s.ex === 'crunch' ? { ex: 'crunch' } : {}) });
   notify.changed();
-  const st = store.stats();
+  const st = store.stats(Date.now(), s.ex);
   $('done-n').textContent = count;
-  $('done-sub').textContent = (count === 1 ? 'Liegestütz' : 'Liegestütze') + (rejected ? `, ${rejected} nicht gezählt` : '');
+  $('done-sub').textContent = (count === 1 ? EX[s.ex].one : EX[s.ex].many) + (rejected ? `, ${rejected} nicht gezählt` : '');
   const left = st.goal - st.today;
   $('done-today').textContent = left > 0
     ? `Heute ${st.today} von ${st.goal}, noch ${left}`
     : `Heute ${st.today} von ${st.goal}, Ziel erreicht`;
   session = null;
+  $('again').hidden = false;
   show('done');
 }
 
 $('start').onclick = startSet;
+$('plan-start').onclick = startWorkout;
+$('stop-workout').onclick = stopWorkout;
 $('again').onclick = startSet;
-$('finish').onclick = finishSet;
+$('finish').onclick = () => {
+  if (workout && !session) endRest();
+  else finishSet();
+};
 $('close').onclick = () => { renderHome(); show('home'); };
 
 // Locking the phone or leaving the app ends the set with what was counted.
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) finishSet();
+  if (document.hidden) {
+    if (workout) stopWorkout(); else finishSet();
+    if (!$('photo').hidden) closePhoto();
+  }
   else if (!$('home').hidden) renderHome();
 });
 

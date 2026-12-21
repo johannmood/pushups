@@ -199,10 +199,17 @@ function cleanSettings(s) {
 function cleanStatus(s) {
   s = s || {};
   var n = function (v, max) { v = Math.floor(Number(v) || 0); return Math.max(0, Math.min(max, v)); };
-  return {
+  var out = {
     day: /^\d{4}-\d{2}-\d{2}$/.test(s.day || '') ? s.day : '',
     today: n(s.today, 100000), goal: Math.max(1, n(s.goal, 100000)), streakBefore: n(s.streakBefore, 100000),
   };
+  if (s.crunch && typeof s.crunch === 'object') {
+    out.crunch = {
+      today: n(s.crunch.today, 100000), goal: Math.max(1, n(s.crunch.goal, 100000)),
+      streakBefore: n(s.crunch.streakBefore, 100000),
+    };
+  }
+  return out;
 }
 
 // ---------- once, by hand ----------

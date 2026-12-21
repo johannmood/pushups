@@ -1,16 +1,23 @@
 // Everything is kept on the phone, in this app's local storage.
-// A set: { start, end, n, rejected } with times in ms.
+// A set: { start, end, n, rejected, ex } with times in ms. ex is 'crunch' for
+// crunches; a set without it is push-ups (as all sets were before crunches).
+// The plan to 100 (js/plan.js): plan: [{ at, kind, targets, done }].
 
 const KEY = 'pushups.v1';
 
-const DEFAULTS = { sets: [], goal: 50, depth: 'normal', debug: false };
+const DEFAULTS = {
+  sets: [], goal: 50, depth: 'normal', debug: false, plan: [],
+  ex: 'push', goalCrunch: 50, crunchTop: 'normal',
+};
+export const EXERCISES = ['push', 'crunch'];
+const exOf = s => s.ex || 'push';
 
 let data = load();
 
 function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY));
-    if (raw && Array.isArray(raw.sets)) return { ...DEFAULTS, ...raw };
+    if (raw && Array.isArray(raw.sets)) return { ...structuredClone(DEFAULTS), ...raw };
   } catch {}
   return structuredClone(DEFAULTS);
 }
@@ -20,7 +27,18 @@ function save() {
 }
 
 export function settings() {
-  return { goal: data.goal, depth: data.depth, debug: data.debug };
+  return {
+    goal: data.goal, depth: data.depth, debug: data.debug,
+    ex: data.ex, goalCrunch: data.goalCrunch, crunchTop: data.crunchTop,
+  };
+}
+
+export function goalOf(ex) {
+  return ex === 'crunch' ? data.goalCrunch : data.goal;
+}
+
+export function used(ex) {
+  return data.sets.some(s => exOf(s) === ex);
 }
 
 export function setSetting(key, value) {
@@ -32,6 +50,23 @@ export function addSet(set) {
   data.sets.push(set);
   data.sets.sort((a, b) => a.start - b.start);
   save();
+}
+
+export function planSessions() {
+  return data.plan || [];
+}
+
+export function addPlanSession(s) {
+  data.plan = [...(data.plan || []), s].sort((a, b) => a.at - b.at);
+  save();
+}
+
+// The biggest push-up set up to the end of that day: what you could do in a row then.
+export function bestSetUntil(time) {
+  const end = new Date(time); end.setHours(23, 59, 59, 999);
+  let best = 0;
+  for (const s of data.sets) if (exOf(s) === 'push' && s.start <= end.getTime()) best = Math.max(best, s.n);
+  return best;
 }
 
 export function removeSet(start) {
@@ -52,15 +87,16 @@ function addDays(time, days) {
   return d.getTime();
 }
 
-export function stats(now = Date.now()) {
+export function stats(now = Date.now(), ex = 'push') {
   const byDay = new Map();
   let bestSet = 0;
-  for (const s of data.sets) {
+  const sets = data.sets.filter(s => exOf(s) === ex);
+  for (const s of sets) {
     const k = dayKey(s.start);
     byDay.set(k, (byDay.get(k) || 0) + s.n);
     bestSet = Math.max(bestSet, s.n);
   }
-  const goal = data.goal;
+  const goal = goalOf(ex);
   const todayKey = dayKey(now);
   const today = byDay.get(todayKey) || 0;
 
@@ -77,8 +113,8 @@ export function stats(now = Date.now()) {
   }
   const week = days.slice(-7).reduce((a, d) => a + d.n, 0);
   const bestDay = Math.max(0, ...byDay.values());
-  const total = data.sets.reduce((a, s) => a + s.n, 0);
-  const todaySets = data.sets.filter(s => dayKey(s.start) === todayKey).reverse();
+  const total = sets.reduce((a, s) => a + s.n, 0);
+  const todaySets = sets.filter(s => dayKey(s.start) === todayKey).reverse();
 
   return { goal, today, streak, week, bestSet, bestDay, total, days, todaySets };
 }
@@ -95,12 +131,16 @@ export function importJSON(text) {
   let added = 0;
   for (const s of raw.sets) {
     if (typeof s.start === 'number' && typeof s.n === 'number' && !seen.has(s.start)) {
-      data.sets.push({ start: s.start, end: s.end ?? s.start, n: s.n, rejected: s.rejected ?? 0 });
+      data.sets.push({ start: s.start, end: s.end ?? s.start, n: s.n, rejected: s.rejected ?? 0, ...(s.ex === 'crunch' ? { ex: 'crunch' } : {}) });
       seen.add(s.start);
       added++;
     }
   }
   data.sets.sort((a, b) => a.start - b.start);
+  if (Array.isArray(raw.plan)) {
+    const had = new Set((data.plan || []).map(p => p.at));
+    data.plan = [...(data.plan || []), ...raw.plan.filter(p => typeof p.at === 'number' && !had.has(p.at))].sort((a, b) => a.at - b.at);
+  }
   save();
   return added;
 }

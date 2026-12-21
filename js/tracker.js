@@ -165,6 +165,7 @@ export function pickFace(detections, last) {
 //   size     the face's size as a share of the picture, or null
 //   box      the face box in video pixels, or null
 //   clipped  the face runs off the picture's edge
+//   y        the face's middle, from the top of the picture (0) to the bottom (1), or null
 //   score    how sure the detector is, 0 to 1
 //   luma     brightness around the face (or mid-picture) before stretching, 0 to 255
 export function track(video, detector, onFrame) {
@@ -185,7 +186,7 @@ export function track(video, detector, onFrame) {
         x: last.originX - last.width * 0.2, y: last.originY - last.height * 0.2,
         w: last.width * 1.4, h: last.height * 1.4,
       };
-      let frame = { size: null, box: null, clipped: false, score: 0, luma: 0 };
+      let frame = { size: null, box: null, clipped: false, score: 0, luma: 0, y: null };
       try {
         const small = bright.apply(video, vw, vh, region);
         frame.luma = small.luma;
@@ -196,6 +197,7 @@ export function track(video, detector, onFrame) {
           last = b; lastAt = t;
           frame.size = best.s / Math.sqrt(small.w * small.h);
           frame.score = best.score;
+          frame.y = (b.originY + b.height / 2) / small.h;
           frame.clipped = b.originX <= m || b.originY <= m ||
             b.originX + b.width >= small.w - m || b.originY + b.height >= small.h - m;
           frame.box = { originX: b.originX * k, originY: b.originY * k, width: b.width * k, height: b.height * k };

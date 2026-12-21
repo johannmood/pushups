@@ -41,7 +41,10 @@ button:active, .btn:active { opacity: 0.6; }
   padding: calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 32px);
 }
 
-.top { display: flex; justify-content: space-between; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.seg.ex { flex: none; }
+.seg.ex button { font-size: 14px; padding: 7px 12px; white-space: nowrap; }
+#date { white-space: nowrap; }
 .label { font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
 
 .today { padding: 28px 0 8px; }
@@ -222,11 +225,16 @@ section h2 {
   text-align: right;
 }
 
-.finish {
+.finish-row {
   position: absolute;
   bottom: calc(env(safe-area-inset-bottom) + 20px);
   left: 20px;
   right: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.finish {
   padding: 18px;
   font-size: 18px;
   font-weight: 600;
@@ -235,6 +243,43 @@ section h2 {
 
 #done .start { max-width: 520px; }
 .ghost { background: none; border: 0; color: var(--dim); }
+
+/* Progress photos */
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.compare figure { margin: 0; }
+.compare img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 12px; background: var(--raised); display: block; }
+.compare figcaption { font-size: 13px; color: var(--dim); margin-top: 6px; }
+.thumbs { display: flex; gap: 6px; overflow-x: auto; margin-top: 10px; scrollbar-width: none; }
+.thumbs:empty { display: none; }
+.thumbs button { flex: 0 0 auto; padding: 0; width: 52px; height: 70px; border-radius: 8px; overflow: hidden; border: 2px solid transparent; background: var(--raised); }
+.thumbs button[aria-pressed="true"] { border-color: var(--accent); }
+.thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-buttons { margin-top: 12px; }
+.photo-screen { padding: 0; background: #000; }
+.photo-screen video, .photo-screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.photo-screen video { transform: scaleX(-1); }
+#photo-ghost { opacity: 0.35; pointer-events: none; }
+.photo-count { position: relative; font-size: 30vw; font-weight: 700; color: #fff; text-shadow: 0 2px 30px rgba(0, 0, 0, 0.6); }
+.photo-hint { position: absolute; top: calc(env(safe-area-inset-top) + 16px); left: 20px; right: 20px; margin: 0; text-align: center; color: #fff; font-weight: 600; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
+.photo-bar { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 20px); left: 16px; right: 16px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.photo-bar .ghost { color: #fff; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8); }
+.photo-bar .ghost[aria-pressed="false"] { opacity: 0.5; }
+.shutter { flex: 1; white-space: nowrap; padding: 18px; font-size: 18px; font-weight: 600; border-radius: 18px; background: var(--accent); border-color: var(--accent); color: #000; }
+.viewer { gap: 10px; }
+.viewer img { max-width: 100%; max-height: 72vh; border-radius: 12px; object-fit: contain; }
+
+/* The plan to 100 */
+.plan { margin-top: 36px; }
+.plan-title { margin: 0; font-size: 22px; }
+.plan-title span { color: var(--dim); font-size: 17px; }
+.plan-sets { margin: 8px 0 0; font-size: 20px; font-weight: 600; letter-spacing: 0.01em; }
+.plan .bar { margin: 16px 0 6px; }
+.plan .bar i { background: var(--accent); }
+.plan-est { margin-top: 0; }
+.plan .start { margin-top: 16px; }
+.plan-line { margin: 0; font-size: 17px; color: var(--dim); font-weight: 600; letter-spacing: 0.02em; }
+#train.resting .ring .fill { stroke: var(--dim); transition: stroke-dasharray 0.25s linear; }
+#train.lit .plan-line { color: #555; }
 
 /* Lit: the set screen as a light for the face, when the room is dim. */
 #train { transition: background-color 0.6s ease, color 0.6s ease; }

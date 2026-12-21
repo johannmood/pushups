@@ -121,6 +121,18 @@ test('no reminder when the goal is met', () => {
   assert.equal(s.sent.length, 0);
 });
 
+test('push-ups done, crunches open: still a reminder', () => {
+  const now = { value: berlin(18) };
+  const s = appsScript(now);
+  s.post({ ...dev, action: 'subscribe', sub, settings, status: {
+    day: '2026-12-21', today: 50, goal: 50, streakBefore: 3, crunch: { today: 10, goal: 40, streakBefore: 0 },
+  } });
+  s.env.tick();
+  assert.equal(s.sent.length, 1);
+  now.value = berlin(21); s.env.tick();
+  assert.equal(s.sent.length, 1, 'no crunch streak to lose');
+});
+
 test('a second phone with the same id but another key is refused', () => {
   const s = appsScript({ value: berlin(12) });
   s.post({ ...dev, action: 'subscribe', sub, settings });

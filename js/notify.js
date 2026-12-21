@@ -45,11 +45,13 @@ const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.p
 const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
 function status(now = Date.now()) {
-  const st = store.stats(now);
-  return {
-    day: store.dayKey(now), today: st.today, goal: st.goal,
-    streakBefore: st.today >= st.goal ? st.streak - 1 : st.streak,
+  const one = ex => {
+    const st = store.stats(now, ex);
+    return { today: st.today, goal: st.goal, streakBefore: st.today >= st.goal ? st.streak - 1 : st.streak };
   };
+  const out = { day: store.dayKey(now), ...one('push') };
+  if (store.used('crunch')) out.crunch = one('crunch');
+  return out;
 }
 
 async function post(body) {

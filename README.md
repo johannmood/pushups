@@ -81,6 +81,55 @@ einschalten, einen Satz machen, dann "Messprotokoll teilen". Das ist eine
 JSON-Datei nur mit Zahlen pro Bild (Zeit, Größe, Sicherheit, Höhe, Phase,
 Helligkeit), kein Bild.
 
+## Plan zu 100 am Stück
+
+Ein geführtes Programm für Liegestütze (`js/plan.js`, eigene Progression):
+
+- Zuerst ein Test: ein Satz, so viele wie möglich. Daraus die Schätzung, wie
+  viele am Stück gehen.
+- Training: 5 Sätze, die ersten vier mit Ziel (50 bis 70 % der Schätzung,
+  drei Arten von Tagen im Wechsel), der fünfte so viele wie möglich mit
+  Mindestzahl. Pause 60, 90 oder 120 s, je nach Stand.
+- Alle Ziele geschafft: Schätzung +5 % (mindestens +1), bei starkem letztem
+  Satz schneller, höchstens +15 %. Nicht geschafft: dasselbe Training noch
+  einmal; zweimal nicht geschafft: Schätzung −10 %.
+- Ein Ruhetag zwischen zwei Einheiten, 3 pro Woche. Nach 6 Trainings, nach
+  mehr als 14 Tagen Pause und bei 100 ein neuer Test.
+- Ablauf am Handy: einmal hinlegen. Ein Satz mit Ziel endet von selbst, wenn
+  es erreicht ist, dann läuft die Pause als Countdown (kurzer Ton am Ende),
+  der nächste Satz startet, die Kamera bleibt an. Der letzte Satz endet,
+  wenn du aufstehst oder "Satz beenden" tippst.
+- Jeder Satz zählt auch in Tagesstand, Serie und Mitteilungen.
+
+Durchgerechnet (wer jedes Ziel schafft): von 20 am Stück etwa 11 Wochen bis
+100, von 40 etwa 7. Testen ohne Kamera: `?sim=train&rest=3`.
+
+## Crunches
+
+Zweite Übung, oben auf der Startseite umschalten. Eigener Tagesstand, eigenes
+Ziel, eigene Serie, eigener Verlauf; Mitteilungen nennen beide.
+
+Gemessen wird wieder das Gesicht (`js/crunch.js`): Das Handy steht an den
+Füßen, gegen etwas gelehnt, Bildschirm zu dir. Am Anfang hochkommen und kurz
+still halten, das ist "oben". Beim Ablegen rutscht das Gesicht im Bild nach
+unten und verschwindet meist hinter Knien und Bauch. Gezählt wird, wenn du
+danach wieder oben ankommst ("Wie hoch": 70, 85 oder 95 % der Höhe vom
+Anfang). Halb hoch und wieder runter: "Nicht hoch genug". Ein Gesicht, das in
+schwachem Licht kurz fehlt, ist noch kein "unten". Testen: `?sim=crunch`.
+
+Noch nicht an einem echten Körper ausprobiert, nur mit erfundenen Bewegungen.
+
+## Fotos
+
+Fortschrittsfotos mit der Frontkamera und 10 Sekunden Selbstauslöser, oder
+aus den Fotos gewählt. Das letzte Foto liegt blass über dem Kamerabild, damit
+du gleich stehst. Auf der Startseite stehen das älteste (oder ein gewähltes)
+und das neueste nebeneinander, mit Datum und dem besten Satz bis dahin.
+
+Gespeichert in IndexedDB auf dem Handy, 1600 Pixel, einige hundert KB pro
+Foto. Nicht in der Sicherungsdatei. Wird die App vom Home-Bildschirm gelöscht,
+sind sie weg: "Teilen" speichert eins in die Fotos.
+
 ## Mitteilungen
 
 Johann, 21.12.2026: Erinnerung, wenn das Tagesziel offen ist, und eine
@@ -144,10 +193,13 @@ Das Skript schickt nur an Apple, Google, Mozilla und Microsoft.
 ```
 index.html, css/app.css   die App, eine Seite
 js/app.js                 Bildschirme, Satz, Verlauf
-js/counter.js             zählt aus der Gesichtsgröße (reine Logik)
+js/counter.js             zählt Liegestütze aus der Gesichtsgröße (reine Logik)
+js/crunch.js              zählt Crunches aus Höhe und Größe des Gesichts
+js/plan.js                Plan zu 100: Test, Sätze, Pausen, Fortschritt
+js/photos.js              Fortschrittsfotos: Kamera, Verkleinern, IndexedDB
 js/tracker.js             Frontkamera und Gesichtserkennung
 js/store.js               Sätze, Ziel, Serie in localStorage
-js/sim.js                 simulierter Satz ohne Kamera (?sim=reps, ?sim=dark)
+js/sim.js                 simulierter Satz ohne Kamera (?sim=reps, dark, train, crunch)
 js/notify.js              Mitteilungen: Erlaubnis, Anmeldung, Tagesstand melden
 push/Code.js              Apps Script: nimmt Anmeldung und Stand an, sendet Push
 push/due.js               wann eine Mitteilung fällig ist und was sie sagt
