@@ -7,7 +7,8 @@
 // Files: due.js (when, shared with the phone), es256.js (the signature web
 // push needs), secret.js (the VAPID key pair, never in git).
 //
-// Set up once, in the editor: run `setup` and allow what Google asks.
+// Set up once, in the editor: open this file (Code), pick `setup` in the
+// function list next to "Debuggen", click "Ausführen", allow what Google asks.
 // A phone that should no longer get anything: run `forgetDevices`.
 
 var APP_URL = 'https://johannmood.github.io/pushups/';
