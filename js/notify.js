@@ -64,6 +64,12 @@ async function post(body) {
   return out;
 }
 
+// The service worker's registration, fetched ahead: on iOS the push
+// subscription has to be asked for in the same moment as the tap, with no
+// waiting in between, or iOS answers "User denied push permission".
+let swReg = null;
+if ('serviceWorker' in navigator) navigator.serviceWorker.ready.then(r => { swReg = r; }, () => {});
+
 // The service worker, or a clear failure instead of waiting forever.
 function worker() {
   return Promise.race([
@@ -114,22 +120,38 @@ export async function setTime(kind, hhmm) {
   if (me.subscribed) post({ action: 'settings', settings: settings() }).catch(() => { me.dirty = true; save(); });
 }
 
+// Must be called straight from a tap, before anything is awaited: iOS asks
+// for permission inside subscribe() and refuses once the tap is past.
 async function subscribe() {
   const s = support();
   if (s === 'browser') throw new Error('Mitteilungen gehen nur in der App vom Home-Bildschirm.');
   if (s === 'denied') throw new Error('Mitteilungen sind für diese App aus. In den iOS-Einstellungen unter Mitteilungen einschalten.');
   if (s !== 'ok') throw new Error('Dieses Gerät kann keine Mitteilungen von Web-Apps.');
-  const perm = await Notification.requestPermission();
-  if (perm !== 'granted') throw new Error('Ohne Erlaubnis keine Mitteilungen.');
-  const reg = await worker();
-  let sub = await reg.pushManager.getSubscription();
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlBytes(VAPID) });
+  if (!swReg) throw new Error('Die App ist noch nicht fertig geladen. Einmal schließen und neu öffnen.');
+  const asking = swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlBytes(VAPID) });
+  let sub;
+  try {
+    sub = await asking;
+  } catch (err) {
+    if (Notification.permission === 'denied') throw new Error('Mitteilungen sind für diese App aus. In den iOS-Einstellungen unter Mitteilungen einschalten.');
+    if (err.name === 'NotAllowedError') throw new Error('Ohne Erlaubnis keine Mitteilungen.');
+    throw new Error(`Anmelden ging nicht: ${err.message}`);
+  }
+  await register(sub);
+}
+
+// Tell the script where to reach this phone.
+async function register(sub) {
   me.id = me.id || crypto.randomUUID();
   me.key = me.key || randomKey();
   save();
   await keepState();
   const st = status();
-  await post({ action: 'subscribe', sub: { endpoint: sub.endpoint }, settings: settings(), status: st });
+  try {
+    await post({ action: 'subscribe', sub: { endpoint: sub.endpoint }, settings: settings(), status: st });
+  } catch (err) {
+    throw new Error(`Das Skript hat nicht geantwortet: ${err.message}`);
+  }
   me.subscribed = true;
   me.endpoint = sub.endpoint;
   me.sent = JSON.stringify(st);
@@ -168,11 +190,8 @@ export async function changed() {
     // the subscription can change or vanish (iOS settings, reinstall)
     const reg = await worker();
     const sub = await reg.pushManager.getSubscription();
-    if (!sub || sub.endpoint !== me.endpoint) {
-      if (Notification.permission !== 'granted') { me.subscribed = false; save(); return; }
-      await subscribe();
-      return;
-    }
+    if (!sub) { me.subscribed = false; save(); return; }
+    if (sub.endpoint !== me.endpoint) { await register(sub); return; }
     const st = status();
     const json = JSON.stringify(st);
     if (json === me.sent && !me.dirty) return;
