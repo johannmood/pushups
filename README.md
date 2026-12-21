@@ -81,6 +81,52 @@ einschalten, einen Satz machen, dann "Messprotokoll teilen". Das ist eine
 JSON-Datei nur mit Zahlen pro Bild (Zeit, Größe, Sicherheit, Höhe, Phase,
 Helligkeit), kein Bild.
 
+## Mitteilungen
+
+Johann, 21.12.2026: Erinnerung, wenn das Tagesziel offen ist, und eine
+Warnung, wenn die Serie reißt. Ohne eigenen Server und ohne Kosten:
+
+- Die App meldet nach jedem Satz, Löschen oder Zieländern den Tagesstand
+  (Datum, Zahl, Ziel, Serie bis gestern) an ein Apps Script in Johanns
+  Google-Konto ("Liegestütze Mitteilungen", Ordner `push/`).
+- Das Skript schaut alle 15 Minuten, ob eine Uhrzeit erreicht und das Ziel
+  noch offen ist (`push/due.js`), und schickt dann einen leeren Web Push an
+  Apple. Jede Art höchstens einmal am Tag; mehr als zwei Stunden verpasst,
+  entfällt sie.
+- Den Text schreibt das Handy selbst (`sw.js` mit `push/due.js`), aus den
+  Zahlen, die die App in Cache Storage ablegt. Im Push steht nichts.
+- Signiert wird nach VAPID (ES256). Apps Script kann das nicht von sich aus,
+  darum `push/es256.js` mit BigInt, geprüft gegen Node und den
+  RFC-6979-Testvektor. Apple, 21.12.2026, mit erfundener Geräteadresse:
+  unser Token "BadWebPushToken" (Token angenommen, Gerät unbekannt), ein
+  absichtlich kaputtes "BadJwtToken".
+
+Auf dem iPhone geht das nur in der App vom Home-Bildschirm (iOS 16.4 oder
+neuer), nicht im Safari-Tab.
+
+Einrichten, einmal (schon gemacht am 21.12.2026):
+
+```
+cd push
+clasp create-script --type standalone --title "Liegestütze Mitteilungen"
+# Schlüsselpaar erzeugen, in push/secret.js (VAPID_PRIVATE, VAPID_PUBLIC)
+clasp push && clasp create-deployment
+```
+
+Dann im Editor `setup` ausführen und erlauben, was Google fragt. Das legt
+den 15-Minuten-Auslöser an. `push/secret.js` und `push/.clasp.json` stehen
+nicht im Repo. Der öffentliche Schlüssel und die Adresse des Skripts stehen
+in `js/notify.js`. Nach einer Änderung am Skript:
+
+```
+cd push && clasp push && clasp update-deployment <Deployment-ID>
+```
+
+Ein Handy abmelden, das nichts mehr bekommen soll: im Editor
+`forgetDevices` ausführen. Es nimmt höchstens 3 Geräte an. Jedes Gerät hat
+einen eigenen Schlüssel; ein anderes kann seine Einstellungen nicht ändern.
+Das Skript schickt nur an Apple, Google, Mozilla und Microsoft.
+
 ## Dateien
 
 ```
@@ -90,6 +136,10 @@ js/counter.js             zählt aus der Gesichtsgröße (reine Logik)
 js/tracker.js             Frontkamera und Gesichtserkennung
 js/store.js               Sätze, Ziel, Serie in localStorage
 js/sim.js                 simulierter Satz ohne Kamera (?sim=reps, ?sim=dark)
+js/notify.js              Mitteilungen: Erlaubnis, Anmeldung, Tagesstand melden
+push/Code.js              Apps Script: nimmt Anmeldung und Stand an, sendet Push
+push/due.js               wann eine Mitteilung fällig ist und was sie sagt
+push/es256.js             VAPID-Signatur in reinem JavaScript
 sw.js                     Offline-Cache; VERSION bei jeder Änderung hochzählen
 vendor/mediapipe/         MediaPipe tasks-vision 1.4.0, lokal statt CDN
 models/                   blaze_face_short_range.tflite

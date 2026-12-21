@@ -1,5 +1,6 @@
 import { createCounter, DEPTH } from './counter.js';
 import * as store from './store.js';
+import * as notify from './notify.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -80,7 +81,66 @@ function renderHome() {
   $('depth-hint').textContent = DEPTH_HINT[s.depth];
   $('debug').setAttribute('aria-pressed', String(s.debug));
   $('trace-row').hidden = !s.debug;
+  renderPush();
+  notify.changed();
 }
+
+// ---------- Mitteilungen ----------
+
+let pushNote = '';
+
+function renderPush() {
+  const p = notify.settings();
+  const sub = notify.on();
+  const support = notify.support();
+  $('remind-on').setAttribute('aria-pressed', String(sub && p.remindOn));
+  $('streak-on').setAttribute('aria-pressed', String(sub && p.streakOn));
+  $('remind-at').value = p.remind;
+  $('streak-at').value = p.streakAt;
+  $('push-test-row').hidden = !sub;
+  let hint = pushNote;
+  if (!hint) {
+    if (support === 'browser') hint = 'Geht nur in der App vom Home-Bildschirm. In Safari: Teilen, dann "Zum Home-Bildschirm".';
+    else if (support === 'denied') hint = 'Mitteilungen sind für diese App aus. Einschalten in den iOS-Einstellungen unter Mitteilungen.';
+    else if (support === 'none') hint = 'Dieses Gerät kann keine Mitteilungen von Web-Apps.';
+    else if (!sub) hint = 'Kommt nur, wenn das Tagesziel zur Uhrzeit noch offen ist. Die Serie-Warnung nur, wenn es eine Serie gibt.';
+    else hint = 'Kommt höchstens einmal am Tag je Art, bis zu 15 Minuten nach der Uhrzeit.';
+  }
+  $('push-hint').textContent = hint;
+}
+
+async function pushToggle(kind, btn) {
+  const value = btn.getAttribute('aria-pressed') !== 'true';
+  btn.disabled = true;
+  pushNote = value ? 'Wird eingeschaltet' : '';
+  renderPush();
+  try {
+    await notify.set(kind, value);
+    pushNote = '';
+  } catch (err) {
+    pushNote = err.message;
+  }
+  btn.disabled = false;
+  renderPush();
+}
+
+$('remind-on').onclick = e => pushToggle('remind', e.currentTarget);
+$('streak-on').onclick = e => pushToggle('streak', e.currentTarget);
+$('remind-at').onchange = e => notify.setTime('remind', e.target.value);
+$('streak-at').onchange = e => notify.setTime('streak', e.target.value);
+$('push-test').onclick = async e => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    await notify.test();
+    pushNote = 'Gesendet. Kommt in ein paar Sekunden, auch wenn die App offen ist.';
+  } catch (err) {
+    pushNote = err.message;
+  }
+  btn.disabled = false;
+  renderPush();
+  setTimeout(() => { pushNote = ''; renderPush(); }, 8000);
+};
 
 for (const b of document.querySelectorAll('[data-goal]')) {
   b.onclick = () => {
@@ -409,6 +469,7 @@ function finishSet() {
     return;
   }
   store.addSet({ start: s.start ?? Date.now(), end: Date.now(), n: count, rejected });
+  notify.changed();
   const st = store.stats();
   $('done-n').textContent = count;
   $('done-sub').textContent = (count === 1 ? 'Liegestütz' : 'Liegestütze') + (rejected ? `, ${rejected} nicht gezählt` : '');

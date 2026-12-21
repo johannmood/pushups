@@ -1,0 +1,184 @@
+// Mitteilungen. The phone registers with a small script in Johann's Google
+// account (push/Code.js) and tells it, after every change, the day's count,
+// the goal and the streak. The script sends an empty push when a reminder is
+// due; the service worker (sw.js) then writes the words from the numbers kept
+// here in Cache Storage, so the push carries nothing about the day.
+//
+// iOS sends web push only to an app opened from the home screen (16.4+).
+
+import * as store from './store.js';
+
+const EXEC = 'https://script.google.com/macros/s/AKfycbzRxvfw-SDPvUYM0JKUIEjz5GG0y6IZqoTHRDhZkbc7otqJYOKNS08edZGDc60nDCq2/exec';
+const VAPID = 'BN6DZhxh6QSdbR5P_TrUVS_oIvLZb3Q_TyyyVMZPYJFRbP2Ru9TBoXSQBiK1sAyvLt7vqybXEM4gnFtzkN_o_Y4';
+const KEY = 'pushups.push';       // this phone's registration, never in a backup
+const STATE = 'state';            // Cache Storage name the service worker reads
+
+const DEFAULTS = { remindOn: false, remind: '18:00', streakOn: false, streakAt: '21:00' };
+
+function load() {
+  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return { ...DEFAULTS }; }
+}
+let me = load();
+function save() { localStorage.setItem(KEY, JSON.stringify(me)); }
+
+export function settings() {
+  return {
+    remindOn: me.remindOn, remind: me.remind, streakOn: me.streakOn, streakAt: me.streakAt,
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin',
+  };
+}
+
+export function on() { return !!(me.subscribed && (me.remindOn || me.streakOn)); }
+
+// What can this phone do right now? 'ok', 'browser' (open from the home
+// screen first), 'denied' (switched off in the iOS settings), 'none'.
+export function support() {
+  if (!('serviceWorker' in navigator) || !('Notification' in window)) {
+    return isIOS() && !standalone() ? 'browser' : 'none';
+  }
+  if (!('PushManager' in window)) return isIOS() && !standalone() ? 'browser' : 'none';
+  if (Notification.permission === 'denied') return 'denied';
+  return 'ok';
+}
+
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
+function status(now = Date.now()) {
+  const st = store.stats(now);
+  return {
+    day: store.dayKey(now), today: st.today, goal: st.goal,
+    streakBefore: st.today >= st.goal ? st.streak - 1 : st.streak,
+  };
+}
+
+async function post(body) {
+  const res = await fetch(EXEC, {
+    method: 'POST',
+    // text/plain keeps it a simple request: no preflight, which Apps Script cannot answer
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ id: me.id, key: me.key, ...body }),
+  });
+  const out = await res.json();
+  if (!out.ok) throw new Error(out.error || 'Fehler');
+  return out;
+}
+
+// The service worker, or a clear failure instead of waiting forever.
+function worker() {
+  return Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise((_, no) => setTimeout(() => no(new Error('Die App ist noch nicht fertig geladen. Einmal schließen und neu öffnen.')), 5000)),
+  ]);
+}
+
+function b64urlBytes(s) {
+  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4));
+  return Uint8Array.from(b, c => c.charCodeAt(0));
+}
+
+function randomKey() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// The numbers the service worker words its notification from.
+async function keepState() {
+  try {
+    const c = await caches.open(STATE);
+    await c.put('state', new Response(JSON.stringify({ settings: settings(), status: status() })));
+  } catch {}
+}
+
+// Switch one kind on or off: 'remind' or 'streak'. Must run from a tap, since
+// iOS asks for permission only then. Throws with a message to show.
+export async function set(kind, value) {
+  const was = { ...me };
+  if (kind === 'remind') me.remindOn = value; else me.streakOn = value;
+  if (!me.remindOn && !me.streakOn) { save(); await keepState(); await unsubscribe(); return; }
+  if (!me.subscribed) {
+    try { await subscribe(); }
+    catch (err) { me = was; save(); throw err; }
+  } else {
+    save();
+    await keepState();
+    post({ action: 'settings', settings: settings() }).catch(() => { me.dirty = true; save(); });
+  }
+}
+
+export async function setTime(kind, hhmm) {
+  if (!/^\d{1,2}:\d{2}$/.test(hhmm)) return;
+  if (kind === 'remind') me.remind = hhmm; else me.streakAt = hhmm;
+  save();
+  await keepState();
+  if (me.subscribed) post({ action: 'settings', settings: settings() }).catch(() => { me.dirty = true; save(); });
+}
+
+async function subscribe() {
+  const s = support();
+  if (s === 'browser') throw new Error('Mitteilungen gehen nur in der App vom Home-Bildschirm.');
+  if (s === 'denied') throw new Error('Mitteilungen sind für diese App aus. In den iOS-Einstellungen unter Mitteilungen einschalten.');
+  if (s !== 'ok') throw new Error('Dieses Gerät kann keine Mitteilungen von Web-Apps.');
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('Ohne Erlaubnis keine Mitteilungen.');
+  const reg = await worker();
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlBytes(VAPID) });
+  me.id = me.id || crypto.randomUUID();
+  me.key = me.key || randomKey();
+  save();
+  await keepState();
+  const st = status();
+  await post({ action: 'subscribe', sub: { endpoint: sub.endpoint }, settings: settings(), status: st });
+  me.subscribed = true;
+  me.endpoint = sub.endpoint;
+  me.sent = JSON.stringify(st);
+  me.dirty = false;
+  save();
+}
+
+async function unsubscribe() {
+  if (!me.subscribed) return;
+  me.subscribed = false;
+  save();
+  try {
+    const reg = await worker();
+    const sub = await reg.pushManager.getSubscription();
+    await sub?.unsubscribe();
+  } catch {}
+  post({ action: 'unsubscribe' }).catch(() => {});
+}
+
+export async function test() {
+  if (!me.subscribed) throw new Error('Erst einschalten.');
+  await keepState();
+  const out = await post({ action: 'test' }).catch(err => {
+    throw new Error(err.message === 'wait' ? 'Kurz warten, dann noch mal.' : `Nicht gesendet: ${err.message}`);
+  });
+  return out;
+}
+
+// After every change to the numbers, and when the app opens: keep the state
+// for the service worker, and tell the script if something is new. Quiet on
+// failure; the next call tries again.
+export async function changed() {
+  await keepState();
+  if (!me.subscribed) return;
+  try {
+    // the subscription can change or vanish (iOS settings, reinstall)
+    const reg = await worker();
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub || sub.endpoint !== me.endpoint) {
+      if (Notification.permission !== 'granted') { me.subscribed = false; save(); return; }
+      await subscribe();
+      return;
+    }
+    const st = status();
+    const json = JSON.stringify(st);
+    if (json === me.sent && !me.dirty) return;
+    await post({ action: 'status', status: st, settings: settings() });
+    me.sent = json;
+    me.dirty = false;
+    save();
+  } catch {}
+}

@@ -49,6 +49,29 @@
     <div class="chart" id="chart"></div>
   </section>
 
+  <section class="settings" id="push">
+    <h2>Mitteilungen</h2>
+    <div class="row">
+      <span>Erinnerung, wenn das Ziel offen ist</span>
+      <div class="pair">
+        <input type="time" id="remind-at" value="18:00" aria-label="Uhrzeit der Erinnerung">
+        <button class="toggle" id="remind-on" aria-pressed="false" aria-label="Erinnerung"></button>
+      </div>
+    </div>
+    <div class="row">
+      <span>Serie in Gefahr</span>
+      <div class="pair">
+        <input type="time" id="streak-at" value="21:00" aria-label="Uhrzeit der Warnung">
+        <button class="toggle" id="streak-on" aria-pressed="false" aria-label="Warnung, wenn die Serie reißt"></button>
+      </div>
+    </div>
+    <p class="hint" id="push-hint"></p>
+    <div class="row" id="push-test-row" hidden>
+      <span>Ausprobieren</span>
+      <button id="push-test">Probe senden</button>
+    </div>
+  </section>
+
   <section class="settings">
     <h2>Einstellungen</h2>
     <div class="row">
@@ -85,7 +108,7 @@
     </div>
   </section>
 
-  <p class="foot">Alles bleibt auf diesem Handy. Die Kamera läuft nur während eines Satzes, kein Bild wird gespeichert oder gesendet.</p>
+  <p class="foot">Die Kamera läuft nur während eines Satzes, kein Bild wird gespeichert oder gesendet. Deine Sätze bleiben auf diesem Handy. Mit Mitteilungen geht nur der Tagesstand (Zahl, Ziel, Serie) an ein Skript in deinem Google-Konto.</p>
 </main>
 
 <section id="train" class="screen" hidden>

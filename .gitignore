@@ -1,2 +1,4 @@
 node_modules/
 .DS_Store
+push/secret.js
+push/.clasp.json
