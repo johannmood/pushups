@@ -79,6 +79,7 @@ function renderHome() {
   for (const b of $('depth').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.depth === s.depth));
   $('depth-hint').textContent = DEPTH_HINT[s.depth];
   $('debug').setAttribute('aria-pressed', String(s.debug));
+  $('trace-row').hidden = !s.debug;
 }
 
 for (const b of document.querySelectorAll('[data-goal]')) {
@@ -93,11 +94,10 @@ for (const b of $('depth').querySelectorAll('button')) {
 }
 $('debug').onclick = () => { store.setSetting('debug', !store.settings().debug); renderHome(); };
 
-$('export').onclick = async () => {
-  const name = `liegestuetze-${store.dayKey(Date.now())}.json`;
-  const file = new File([store.exportJSON()], name, { type: 'application/json' });
+async function shareFile(text, name, title) {
+  const file = new File([text], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Liegestütze Sicherung' }); return; }
+    try { await navigator.share({ files: [file], title }); return; }
     catch (err) { if (err.name === 'AbortError') return; }
   }
   const a = document.createElement('a');
@@ -105,7 +105,17 @@ $('export').onclick = async () => {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+$('trace').onclick = () => {
+  const t = localStorage.getItem(TRACE_KEY);
+  if (!t) { alert('Noch kein Satz aufgezeichnet.'); return; }
+  const when = new Date(JSON.parse(t).start);
+  const pad = n => String(n).padStart(2, '0');
+  shareFile(t, `messprotokoll-${store.dayKey(when)}-${pad(when.getHours())}${pad(when.getMinutes())}.json`, 'Messprotokoll');
 };
+
+$('export').onclick = () => shareFile(store.exportJSON(), `liegestuetze-${store.dayKey(Date.now())}.json`, 'Liegestütze Sicherung');
 $('import').onchange = async e => {
   const f = e.target.files[0];
   if (!f) return;
@@ -184,6 +194,9 @@ function handle(e) {
     case 'notTop':
       flash('Nicht ganz hoch, nicht gezählt');
       break;
+    case 'topUnseen':
+      flash('Oben nicht gesehen, nicht gezählt');
+      break;
     case 'idle':
       finishSet();
       return;
@@ -191,23 +204,108 @@ function handle(e) {
   $('rejected').textContent = c.rejected ? `${c.rejected} nicht gezählt` : '';
 }
 
-function onFrame(t, size, box, clipped = false) {
+// ---------- Light ----------
+// In a dim room the face under you is dark: the phone then lights it, like a
+// selfie flash, by turning the set screen white. Once on, it stays on for the
+// set (switching back and forth would make the camera chase its exposure).
+
+const LIGHT = {
+  luma: 70,      // face darker than this (0 to 255, before brightening)
+  score: 0.6,    // or the detector this unsure, on average
+  misses: 0.3,   // or the face missing in this share of the last second's frames
+  searchMs: 2000, // or no face at all this long in a dim picture
+};
+let litUntil = 0; // a set started soon after a lit one starts lit
+
+function setLit(on, why) {
+  if (!session || session.light.on === on) return;
+  session.light.on = on;
+  session.light.why = why;
+  $('train').classList.toggle('lit', on);
+  if (on) {
+    litUntil = Date.now() + 15 * 60 * 1000;
+    if (session.counter.state.phase !== 'search') flash('Wenig Licht, der Bildschirm leuchtet dich an');
+  }
+}
+
+// How often the face came and went within the last second.
+function flicker(frames) {
+  let n = 0;
+  for (let i = 1; i < frames.length; i++) if (frames[i].hit !== frames[i - 1].hit) n++;
+  return n;
+}
+
+function watchLight(t, f, c) {
+  const L = session.light;
+  L.t0 ??= t;
+  // A face missing right above the phone (too close to see) is no sign of
+  // poor light, so those frames are left out.
+  if (f.size != null || !(c.d != null && c.d <= 0.6)) L.frames.push({ t, hit: f.size != null });
+  while (L.frames.length && t - L.frames[0].t > 1000) L.frames.shift();
+  L.lumaAll = L.lumaAll == null ? f.luma : L.lumaAll + 0.1 * (f.luma - L.lumaAll);
+  if (f.size != null) {
+    L.seen++;
+    L.luma = L.luma == null ? f.luma : L.luma + 0.15 * (f.luma - L.luma);
+    L.score = L.score == null ? f.score : L.score + 0.15 * (f.score - L.score);
+  }
+  if (L.on) return;
+  // Missing now and then means poor light; gone for good means standing up,
+  // which is no reason for the light: so the face has to come and go.
+  const missRate = L.frames.length ? L.frames.filter(x => !x.hit).length / L.frames.length : 0;
+  if (L.seen >= 10 && L.luma < LIGHT.luma) setLit(true, 'dunkel');
+  else if (L.seen >= 10 && L.score < LIGHT.score) setLit(true, 'unsicher');
+  else if (L.seen >= 10 && L.frames.length >= 10 && missRate > LIGHT.misses && flicker(L.frames) >= 4) setLit(true, 'Aussetzer');
+  else if (!L.seen && t - L.t0 > LIGHT.searchMs && L.lumaAll < LIGHT.luma * 1.4) setLit(true, 'kein Gesicht');
+}
+
+// ---------- Recording ----------
+// The numbers of the last set (never a picture), for tuning: settings can
+// share them as a file when "Messwerte zeigen" is on.
+
+const TRACE_KEY = 'pushups.trace';
+const TRACE_MAX = 30 * 60 * 4; // four minutes at 30 frames a second
+
+function record(t, f, c) {
+  const tr = session.trace;
+  if (tr.length >= TRACE_MAX) return;
+  session.t0 ??= t;
+  const r = (x, k) => (x == null ? null : Math.round(x * k) / k);
+  tr.push([Math.round(t - session.t0), r(f.size, 1e4), r(f.score, 100), r(c.d, 1e3), c.phase[0], Math.round(f.luma || 0), session.light.on ? 1 : 0, f.clipped ? 1 : 0]);
+}
+
+function saveTrace(s) {
+  try {
+    const c = s.counter.state;
+    localStorage.setItem(TRACE_KEY, JSON.stringify({
+      app: 'pushups', kind: 'trace', start: s.start ?? Date.now(), depth: store.settings().depth,
+      count: c.count, rejected: c.rejected, ref: c.ref, light: s.light.why || null,
+      columns: ['ms', 'size', 'score', 'd', 'phase', 'luma', 'lit', 'clipped'],
+      frames: s.trace,
+    }));
+  } catch {}
+}
+
+function onFrame(t, f) {
   if (!session || session.over) return;
-  for (const e of session.counter.update(t, size, clipped)) {
+  watchLight(t, f, session.counter.state);
+  for (const e of session.counter.update(t, f.size, f.clipped)) {
     handle(e);
     if (session.over) return;
   }
   const c = session.counter.state;
+  record(t, f, c);
 
-  if (c.phase === 'search') {
-    if (session.restingStatus !== 'search') {
-      session.restingStatus = 'search';
-      setStatus('Handy flach unter dein Gesicht. Arme strecken, kurz still halten.');
+  // Before the count starts, the status follows the phase. (Kept apart from
+  // the text itself, which a short hint may cover for a moment.)
+  if (c.phase === 'search' || c.phase === 'calib') {
+    if (session.shown !== c.phase) {
+      session.shown = c.phase;
+      session.restingStatus = c.phase === 'search'
+        ? 'Handy flach unter dein Gesicht. Arme strecken, kurz still halten.'
+        : 'Still halten';
+      setStatus(session.restingStatus);
     }
-    setRing(0);
-  } else if (c.phase === 'calib') {
-    if (session.restingStatus !== 'calib') { session.restingStatus = 'calib'; setStatus('Still halten'); }
-    setRing(c.calibProgress);
+    setRing(c.phase === 'calib' ? c.calibProgress : 0);
   } else if (c.phase === 'rest') {
     setStatus('Wieder ganz hoch, dann weiter');
     setRing(0);
@@ -221,14 +319,17 @@ function onFrame(t, size, box, clipped = false) {
   while (session.frames.length && t - session.frames[0] > 1000) session.frames.shift();
 
   if (session.debug) {
+    const L = session.light;
     $('readout').textContent = [
       `${c.phase}`,
       `Höhe ${c.d == null ? '-' : c.d.toFixed(2)}`,
-      `Gesicht ${size == null ? '-' : size.toFixed(3)}`,
+      `Gesicht ${f.size == null ? '-' : f.size.toFixed(3)}`,
+      `sicher ${f.size == null ? '-' : f.score.toFixed(2)}`,
       `oben ${c.ref == null ? '-' : c.ref.toFixed(3)}`,
+      `hell ${Math.round(f.luma || 0)}${L.on ? ' Licht' : ''}`,
       `${session.frames.length} fps`,
     ].join('\n');
-    drawBox(box);
+    drawBox(f.box);
   }
 }
 
@@ -253,8 +354,14 @@ async function startSet() {
     over: false,
     debug: s.debug,
     frames: [],
+    trace: [],
+    t0: null,
+    light: { on: false, why: null, frames: [], seen: 0, luma: null, score: null, lumaAll: null, t0: null },
     restingStatus: '',
+    shown: null,
   };
+  $('train').classList.remove('lit');
+  if (Date.now() < litUntil) setLit(true, 'vorher dunkel');
   $('count').textContent = '0';
   $('rejected').textContent = '';
   $('readout').hidden = !s.debug;
@@ -293,6 +400,7 @@ function finishSet() {
   clearTimeout(s.flashTimer);
   s.stop?.();
   letSleep();
+  if (s.trace.length) saveTrace(s);
   const { count, rejected } = s.counter.state;
   if (!count && !rejected) {
     session = null;

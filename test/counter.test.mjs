@@ -71,7 +71,7 @@ test('ten full repetitions count ten', () => {
 
 test('fast repetitions still count', () => {
   const c = createCounter();
-  run(c, [calibrate, ...Array(8).fill(rep(0.3, 700))]);
+  run(c, [calibrate, ...Array(8).fill(rep(0.3, 700)), hold(1, 200)]);
   assert.equal(c.state.count, 8);
 });
 
@@ -175,4 +175,68 @@ test('face touching the edge at the top is not taken for close', () => {
   run(c, [calibrate, { d: 1, ms: 3000, frameMax: 0.19 }]);
   assert.equal(c.state.count, 0);
   assert.equal(c.state.phase, 'up');
+});
+
+test('calibration forgives a dropped frame now and then (poor light)', () => {
+  const c = createCounter();
+  // 1.5 s at the top, every 5th frame without a face, noisier sizes
+  const segs = [];
+  for (let i = 0; i < 9; i++) segs.push(hold(1, 133), lost(34));
+  const ev = run(c, segs, { noisy: 0.04 });
+  assert.ok(types(ev).includes('calibrated'));
+});
+
+test('calibration still waits while you move', () => {
+  const c = createCounter();
+  run(c, [{ d: p => 1 - 0.4 * Math.sin(Math.PI * 3 * p), ms: 3000 }], { noisy: 0 });
+  assert.notEqual(c.state.phase, 'up');
+});
+
+test('face out of sight at the top for a moment, then seen up there: counts', () => {
+  const c = createCounter();
+  run(c, [calibrate, move(1, 0.3, 700), move(0.3, 0.75, 500), lost(1200), hold(1, 400)]);
+  assert.equal(c.state.count, 1);
+});
+
+test('face out of sight at the top, comes back on the way down: reported, not counted', () => {
+  const c = createCounter();
+  const ev = run(c, [calibrate, move(1, 0.3, 700), move(0.3, 0.75, 500), lost(900), move(0.75, 0.3, 500), move(0.3, 1, 700), hold(1, 300)]);
+  assert.equal(c.state.count, 1);
+  assert.equal(c.state.rejected, 1);
+  assert.ok(types(ev).includes('topUnseen'));
+});
+
+test('grainy picture: holding still calibrates, and the set counts', () => {
+  const c = createCounter();
+  // +-14% jitter on every frame, as measured in a dark picture
+  const ev = run(c, [hold(1, 1800), ...Array(6).fill(rep(0.3))], { noisy: 0.14 });
+  assert.ok(types(ev).includes('calibrated'));
+  assert.equal(c.state.count, 6);
+});
+
+test('grainy picture: lowering slowly does not calibrate', () => {
+  const c = createCounter();
+  const ev = run(c, [move(1, 0.55, 2500)], { noisy: 0.1 });
+  assert.ok(!types(ev).includes('calibrated'));
+});
+
+test('face lost in poor light on the way up is not taken for too close', () => {
+  const c = createCounter();
+  const ev = run(c, [calibrate, move(1, 0.3, 700), move(0.3, 0.58, 350), lost(300), move(0.7, 1, 300), hold(1, 300)]);
+  assert.equal(c.state.count, 1);
+  assert.equal(c.state.rejected, 0, types(ev).join(' '));
+});
+
+test('one jumpy frame at the bottom is not "not all the way up"', () => {
+  const c = createCounter();
+  const ev = run(c, [calibrate, move(1, 0.35, 700), hold(0.35, 200), hold(0.72, 34), hold(0.35, 300), move(0.35, 1, 700), hold(1, 300)], { noisy: 0 });
+  assert.equal(c.state.count, 1);
+  assert.equal(c.state.rejected, 0, types(ev).join(' '));
+});
+
+test('face lost low at the bottom, then deep again: no "top not seen"', () => {
+  const c = createCounter();
+  const ev = run(c, [calibrate, move(1, 0.35, 700), hold(0.5, 100), lost(150), hold(0.38, 300), move(0.38, 1, 700), hold(1, 300)], { noisy: 0 });
+  assert.equal(c.state.count, 1);
+  assert.equal(c.state.rejected, 0, types(ev).join(' '));
 });

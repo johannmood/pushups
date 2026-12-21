@@ -226,7 +226,18 @@ section h2 {
 #done .start { max-width: 520px; }
 .ghost { background: none; border: 0; color: var(--dim); }
 
+/* Lit: the set screen as a light for the face, when the room is dim. */
+#train { transition: background-color 0.6s ease, color 0.6s ease; }
+#train.lit { background: #fff; color: #000; }
+#train.lit .ring .track { stroke: #e2e2e2; }
+#train.lit .ring .fill { stroke: #000; }
+#train.lit .ring.deep .fill { stroke: var(--accent); }
+#train.lit .rejected, #train.lit .debug { color: #555; }
+#train.lit .finish { background: #f2f2f2; border-color: #e2e2e2; color: #000; }
+#train.lit .cam { border-color: #e2e2e2; }
+
 @media (prefers-reduced-motion: reduce) {
+  #train { transition: none; }
   .count.pop { animation: none; }
   .bar i, .ring .fill, .toggle::after { transition: none; }
 }

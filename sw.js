@@ -1,6 +1,6 @@
 // Keeps the whole app on the phone, so it opens without a network.
 // Change VERSION whenever a file changes, or phones keep the old one.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const FILES = [
   './',
   'index.html',

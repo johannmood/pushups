@@ -1,4 +1,4 @@
-// A made-up set for testing the screens without a camera: ?sim=reps
+// A made-up set for testing the screens without a camera: ?sim=reps, ?sim=dark
 // Plays face sizes at 30 frames a second into the same onFrame the camera uses.
 
 const REF = 0.2;
@@ -18,6 +18,8 @@ const PLANS = {
 };
 
 export function simulate(name, onFrame) {
+  // ?sim=dark: the same set in a dim room, the screen should light up
+  const dark = name === 'dark';
   const plan = PLANS[name] || PLANS.reps;
   let i = 0, segStart = performance.now(), from = 1;
   const id = setInterval(() => {
@@ -36,7 +38,8 @@ export function simulate(name, onFrame) {
     else if (kind === 'rep') d = 1 - (1 - to) * Math.sin(Math.PI * p);
     else d = null;
     const wobble = 1 + (Math.random() * 2 - 1) * 0.015;
-    onFrame(now, d == null ? null : (REF / d) * wobble, null);
+    const size = d == null ? null : (REF / d) * wobble;
+    onFrame(now, { size, box: null, clipped: false, score: size == null ? 0 : 0.9, luma: dark ? 40 : 120 });
   }, 1000 / 30);
   return () => clearInterval(id);
 }

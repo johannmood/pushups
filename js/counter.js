@@ -17,21 +17,25 @@ const DEFAULTS = {
   start: 0.78,        // below this a repetition has begun
   shallowMin: 0.7,    // a dip below this that never got deep is "too shallow"
   notTopMin: 0.62,    // rose past this, then went deep again: "not all the way up"
+  highFrames: 3,      // ...for at least this many frames in a row (one jumpy frame is no rise)
+  lostHighD: 0.65,    // face vanished above this on the way up: "top not seen"
   calibMs: 700,       // hold still this long with straight arms
-  calibSpread: 0.08,  // how much the face size may wobble while holding
+  calibSpread: 0.06,  // how much the face size may wobble while holding (clean picture)
+  calibGapMs: 300,    // a face missing this long while holding still is forgiven
+  calibNoisy: 0.015,  // frame-to-frame jumps bigger than this: judge stillness by its drift
+  calibDrift: 0.05,   // held still in a grainy picture: thirds of the hold agree this well
   lostCloseD: 0.6,    // face lost while this close: it is too close to see
   closeD: 0.2,        // what we assume then
   maxCloseMs: 4500,   // longer than that at the bottom: resting, not a rep
-  lostFarMs: 1500,    // face lost mid-rep (head turned): disarm
+  lostFarMs: 1500,    // face lost on the way down (head turned): disarm
   idleMs: 6000,       // no face, or face far away, this long after reps: done
   farD: 1.5,          // further than this: kneeling or standing
   alpha: 0.55,        // smoothing of the face size
 };
 
-function median(xs) {
-  const s = [...xs].sort((a, b) => a - b);
-  const m = s.length >> 1;
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+function quantile(sorted, q) {
+  const i = (sorted.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
 }
 
 export function createCounter(opts = {}) {
@@ -49,6 +53,10 @@ export function createCounter(opts = {}) {
   let minD = 1, maxSince = 0, peakD = 1;
   let count = 0, rejected = 0;
   let lastSeen = null, lostSince = null, closeSince = null, farSince = null;
+  let lostHigh = false; // at the bottom, then the face vanished on the way up
+  let highRun = 0, roseHigh = false; // at the bottom: how long above notTopMin
+  let recent = [];      // the last few raw sizes
+  let path = [];        // the last few heights, to tell up from down
   let idleFired = false;
 
   function adaptRef() {
@@ -73,7 +81,7 @@ export function createCounter(opts = {}) {
       case 'down':
         minD = Math.min(minD, d);
         if (d <= o.deep) {
-          phase = 'bottom'; maxSince = d;
+          phase = 'bottom'; maxSince = d; highRun = 0; roseHigh = false; lostHigh = false;
           ev.push({ type: 'deep' });
         } else if (d >= o.top) {
           phase = 'up'; peakD = d;
@@ -81,14 +89,19 @@ export function createCounter(opts = {}) {
         }
         break;
       case 'bottom':
+        highRun = d >= o.notTopMin ? highRun + 1 : 0;
+        if (highRun >= o.highFrames) roseHigh = true;
         if (d <= o.deep) {
-          if (maxSince >= o.notTopMin) { rejected++; ev.push({ type: 'notTop', rejected }); }
-          maxSince = d;
+          // Down again without the top in between. If the face was out of
+          // sight up there, say so: in poor light that is the usual reason.
+          if (lostHigh) { rejected++; ev.push({ type: 'topUnseen', rejected }); }
+          else if (roseHigh) { rejected++; ev.push({ type: 'notTop', rejected }); }
+          maxSince = d; lostHigh = false; roseHigh = false; highRun = 0;
         } else {
           maxSince = Math.max(maxSince, d);
         }
         if (d >= o.top) {
-          count++; phase = 'up'; peakD = d;
+          count++; phase = 'up'; peakD = d; lostHigh = false; roseHigh = false; highRun = 0;
           ev.push({ type: 'rep', count });
         }
         break;
@@ -113,6 +126,31 @@ export function createCounter(opts = {}) {
     else step(t, o.closeD, ev);
   }
 
+  // In a dark picture the face size jitters by several percent from frame to
+  // frame even when you hold still. Then a hold is judged by whether it
+  // drifts: the medians of its first, middle and last third must agree.
+  // Grain jumps from frame to frame; a movement changes smoothly. So grain
+  // is the typical jump between neighbouring frames, not the overall range.
+  function grainy() {
+    if (calib.length < 8) return false;
+    const jumps = [];
+    for (let i = 1; i < calib.length; i++) jumps.push(Math.abs(calib[i].s - calib[i - 1].s));
+    const ss = calib.map(c => c.s).sort((a, b) => a - b);
+    return quantile(jumps.sort((a, b) => a - b), 0.5) / quantile(ss, 0.5) >= o.calibNoisy;
+  }
+
+  function stillButGrainy() {
+    if (calib.length < 15 || !grainy()) return false;
+    const ss = calib.map(c => c.s).sort((a, b) => a - b);
+    const mid = quantile(ss, 0.5);
+    const n = calib.length, third = i => {
+      const part = calib.slice(Math.floor((n * i) / 3), Math.floor((n * (i + 1)) / 3)).map(c => c.s).sort((a, b) => a - b);
+      return quantile(part, 0.5);
+    };
+    const m = [third(0), third(1), third(2)];
+    return (Math.max(...m) - Math.min(...m)) / mid < o.calibDrift;
+  }
+
   // raw: face size this frame (any unit, as long as it is always the same),
   // or null when no face was found. clipped: the face box touches the frame's
   // edge, so raw is smaller than the face really is. Returns this frame's events.
@@ -120,22 +158,32 @@ export function createCounter(opts = {}) {
     const ev = [];
 
     if (phase === 'search' || phase === 'calib') {
-      if (raw == null) { phase = 'search'; calib = []; calibProgress = 0; return ev; }
+      if (raw == null) {
+        // a frame or two without the face is forgiven, a longer gap is not
+        const lastT = calib.length ? calib[calib.length - 1].t : -Infinity;
+        if (t - lastT > o.calibGapMs) { phase = 'search'; calib = []; calibProgress = 0; }
+        return ev;
+      }
       phase = 'calib';
       calib.push({ t, s: raw });
       while (calib.length > 1 && t - calib[0].t > o.calibMs) calib.shift();
-      const ss = calib.map(c => c.s);
-      const spread = (Math.max(...ss) - Math.min(...ss)) / Math.max(...ss);
-      if (spread > o.calibSpread) {
-        // moving: start over from this frame
+      const ss = calib.map(c => c.s).sort((a, b) => a - b);
+      // the odd frame at either end is left out: one bad frame does not spoil holding still
+      const k = ss.length >= 8 ? 1 : 0;
+      const spread = (ss[ss.length - 1 - k] - ss[k]) / ss[ss.length - 1 - k];
+      const span = t - calib[0].t;
+      const steady = spread <= o.calibSpread;
+      if (!steady && calib.length >= 8 && !grainy()) {
+        // moving, in a clean picture: start over from this frame
         calib = [{ t, s: raw }];
         calibProgress = 0;
         return ev;
       }
-      const span = t - calib[0].t;
-      calibProgress = Math.min(1, span / (o.calibMs * 0.85));
-      if (calibProgress >= 1) {
-        ref = median(ss); size = ref; d = 1; peakD = 1;
+      // grainy: the window keeps sliding until the hold shows no drift
+      const ready = steady || (span >= o.calibMs * 0.85 && stillButGrainy());
+      calibProgress = Math.min(ready ? 1 : 0.9, span / (o.calibMs * 0.85));
+      if (ready && calibProgress >= 1) {
+        ref = quantile(ss, 0.5); size = ref; d = 1; peakD = 1;
         phase = 'up'; lastSeen = t;
         ev.push({ type: 'calibrated' });
       }
@@ -143,16 +191,31 @@ export function createCounter(opts = {}) {
     }
 
     if (raw != null) {
-      size = size == null ? raw : size + o.alpha * (raw - size);
+      // the median of the last few sizes first: a single wild frame is dropped
+      recent.push({ t, s: raw });
+      while (recent.length > 3 || (recent.length && t - recent[0].t > 150)) recent.shift();
+      const m = quantile(recent.map(r => r.s).sort((a, b) => a - b), 0.5);
+      size = size == null ? m : size + o.alpha * (m - size);
       lastSeen = t; lostSince = null;
       const cur = ref / size;
       farSince = cur > o.farD ? (farSince ?? t) : null;
       if (clipped && cur <= o.lostCloseD) atLens(t, ev);
       else { closeSince = null; step(t, cur, ev); }
+      path.push({ t, d });
+      while (path.length > 1 && t - path[0].t > 200) path.shift();
     } else {
       lostSince = lostSince ?? t;
-      if (d != null && d <= o.lostCloseD) atLens(t, ev);
-      else if ((phase === 'down' || phase === 'bottom') && t - lostSince > o.lostFarMs) {
+      // Lost while close and not on the way up: too close to see. Lost on
+      // the way up is the picture's fault (poor light), not closeness.
+      const rising = path.length > 1 && path[path.length - 1].d - path[0].d > 0.03;
+      if (d != null && d <= o.lostCloseD && !(rising && closeSince == null)) atLens(t, ev);
+      else if (phase === 'bottom') {
+        // Deep enough was seen; the face left the picture. High up on the way
+        // up, that is worth saying if the top is then missed. Either way wait
+        // for it: seen at the top again, the repetition counts. Gone for good
+        // (standing up), the set ends on its own after idleMs.
+        if (d != null && d >= o.lostHighD) lostHigh = true;
+      } else if (phase === 'down' && t - lostSince > o.lostFarMs) {
         phase = 'rest';
       }
     }
@@ -164,7 +227,7 @@ export function createCounter(opts = {}) {
   return {
     update,
     get state() {
-      return { phase, d, count, rejected, calibProgress, ref, size, deep: o.deep, top: o.top };
+      return { phase, d, count, rejected, calibProgress, ref, size, deep: o.deep, top: o.top, lostHigh };
     },
   };
 }

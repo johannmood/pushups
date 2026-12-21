@@ -22,6 +22,65 @@ Handy, als Anteil der Höhe mit gestreckten Armen:
 
 Die Logik steht in `js/counter.js` und ist ohne Kamera getestet.
 
+## Wenig Licht
+
+Johann, 21.12.2026: "Wenn es etwas dunkler ist, dann zählt die nicht." Die
+Kamera sah ihn beim Runtergehen, oben verlor sie das Gesicht, und ohne
+"ganz hoch" zählt keine Wiederholung.
+
+Gemessen am 21.12.2026 mit echten Gesichtern unter simuliertem Licht
+(Helligkeit mal Faktor, dazu Rauschen; ein Emoji-Gesicht taugt dafür nicht,
+das wird wegen seiner schwarzen Konturen fast im Dunkeln noch erkannt):
+
+| Licht | Sicherheit vorher | nach Halbieren und Aufhellen |
+|---|---|---|
+| Tageslicht | 0,82 | 0,81 |
+| 0,3, Rauschen 16 | 0,25 bis 0,35 | 0,71 bis 0,74 |
+| Gegenlicht 0,2 | 0,14 bis 0,33 | 0,54 bis 0,64 |
+| Rauschen 45 (hohe Verstärkung) | 0,22 bis 0,29 | 0,72 bis 0,74 |
+
+Unter 0,5 galt ein Gesicht bisher als nicht gefunden. Im Dunkeln springt
+außerdem die gemessene Größe von Bild zu Bild: Standardabweichung 35 % bei
+Helligkeit 0,18. Vier Bilder gemittelt: 8 %. Kastengröße ist ruhiger als
+Augenabstand (8,0 % gegen 9,0 %).
+
+Was die App seitdem macht (`js/tracker.js`, `js/counter.js`, `js/app.js`):
+
+- Jedes Bild wird halbiert (mittelt Rauschen) und aufgehellt, gemessen am
+  Gesicht. Bei dunklem Bild wird es mit den vorigen gemischt (`blendFor`:
+  0,4 unter Helligkeit 40, 0,6 unter 80). Stärkeres Mischen (0,3) drückte
+  bei schneller Bewegung die oberste Messung unter "ganz hoch".
+- Ein Gesicht, dem die App schon folgt, gilt ab Sicherheit 0,25, ein neues
+  ab 0,5.
+- Bildschirmlicht: Ist das Gesicht dunkel (unter 70 von 255), die Erkennung
+  unsicher (unter 0,6) oder flackert sie, wird der Satz-Bildschirm weiß und
+  bleibt es für den Satz. Ein Satz innerhalb von 15 Minuten danach beginnt
+  gleich hell.
+- Stillhalten am Anfang verträgt einzelne fehlende Bilder und, bei
+  verrauschtem Bild, Zittern: dann zählt, dass sich die Größe über die Zeit
+  nicht verschiebt.
+- Verschwindet das Gesicht oben, wartet die App; taucht es oben wieder auf,
+  zählt die Wiederholung. Geht es ohne Oben wieder runter, steht da "Oben
+  nicht gesehen".
+
+Ergebnis mit einem Testvideo (7 ganze, 1 halbe Wiederholung), alte Fassung
+gegen neue:
+
+| Licht | vorher | jetzt |
+|---|---|---|
+| normal | 7, 1 abgelehnt | 7, 1 abgelehnt, kein Licht |
+| 0,3, Rauschen | 7, 1 abgelehnt | 7, 1 abgelehnt, Licht an |
+| 0,18, Rauschen | startet nicht | 7, 1 abgelehnt, Licht an |
+| 0,11, Rauschen | startet nicht | 7, 1 abgelehnt, Licht an |
+
+Das Bildschirmlicht selbst lässt sich am Mac nicht testen, nur dass es
+angeht. Auf dem iPhone hilft es zusätzlich.
+
+Für Fälle, die so nicht aufgehen: "Messwerte zeigen" in den Einstellungen
+einschalten, einen Satz machen, dann "Messprotokoll teilen". Das ist eine
+JSON-Datei nur mit Zahlen pro Bild (Zeit, Größe, Sicherheit, Höhe, Phase,
+Helligkeit), kein Bild.
+
 ## Dateien
 
 ```
@@ -30,7 +89,7 @@ js/app.js                 Bildschirme, Satz, Verlauf
 js/counter.js             zählt aus der Gesichtsgröße (reine Logik)
 js/tracker.js             Frontkamera und Gesichtserkennung
 js/store.js               Sätze, Ziel, Serie in localStorage
-js/sim.js                 simulierter Satz ohne Kamera (?sim=reps)
+js/sim.js                 simulierter Satz ohne Kamera (?sim=reps, ?sim=dark)
 sw.js                     Offline-Cache; VERSION bei jeder Änderung hochzählen
 vendor/mediapipe/         MediaPipe tasks-vision 1.4.0, lokal statt CDN
 models/                   blaze_face_short_range.tflite
