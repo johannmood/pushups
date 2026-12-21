@@ -498,7 +498,22 @@ renderHome();
 if (!SIM) setTimeout(() => tracker().then(t => t.loadDetector()).catch(() => {}), 1500);
 
 // Offline cache, only on the real address (on localhost it would hide edits).
+// It looks for a new version each time the app comes to the front (iOS keeps
+// home screen apps alive for days), and switches to it at once on the
+// overview; never during a set.
 if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(location.hostname)) {
-  navigator.serviceWorker.register('sw.js');
+  const hadWorker = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadWorker && !reloading && !session && !$('home').hidden) { reloading = true; location.reload(); }
+  });
 }
+// Which version is running, at the bottom of the overview.
+caches?.keys?.().then(keys => {
+  const v = keys.filter(k => /^v\d+$/.test(k)).sort((a, b) => b.slice(1) - a.slice(1))[0];
+  if (v) $('version').textContent = ` Fassung ${v.slice(1)}.`;
+}).catch(() => {});
 navigator.storage?.persist?.().catch(() => {});

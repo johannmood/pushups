@@ -1,7 +1,7 @@
 // Keeps the whole app on the phone, so it opens without a network, and
 // shows the reminders (push).
 // Change VERSION whenever a file changes, or phones keep the old one.
-const VERSION = 'v4';
+const VERSION = 'v5';
 const STATE = 'state'; // the day's numbers, written by js/notify.js
 
 importScripts('push/due.js');
@@ -27,7 +27,13 @@ const FILES = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's HTTP cache: GitHub Pages lets it keep
+  // files 10 minutes, and an update must not pack yesterday's files.
+  e.waitUntil(
+    caches.open(VERSION)
+      .then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', e => {
