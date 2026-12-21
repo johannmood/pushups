@@ -122,6 +122,18 @@ in `js/notify.js`. Nach einer Änderung am Skript:
 cd push && clasp push && clasp update-deployment <Deployment-ID>
 ```
 
+Fehlersuche: `<Skript-Adresse>?selftest=1` zeigt, ob der Auslöser steht, wie
+viele Geräte angemeldet sind, und die letzten 10 Fehler, die ein Handy beim
+Einschalten oder bei der Probe gemeldet hat (Text, iOS-Version, ob als App
+geöffnet, Erlaubnis, Fassung). Die Fassung steht auch unten in der App. Der
+iOS-Simulator taugt nicht für Push: Er lehnt die Anmeldung trotz Erlaubnis
+ab ("User denied push permission"), getestet am 21.12.2026.
+
+Updates: Der Service Worker holt beim Update alle Dateien mit
+`cache: 'reload'`, sonst packt er aus dem Browser-Zwischenspeicher (GitHub
+Pages erlaubt 10 Minuten) alte Dateien ein. Die App fragt bei jedem Öffnen
+nach einer neuen Fassung und lädt auf der Übersicht einmal neu.
+
 Ein Handy abmelden, das nichts mehr bekommen soll: im Editor
 `forgetDevices` ausführen. Es nimmt höchstens 3 Geräte an. Jedes Gerät hat
 einen eigenen Schlüssel; ein anderes kann seine Einstellungen nicht ändern.
