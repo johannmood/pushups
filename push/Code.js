@@ -26,6 +26,7 @@ function doGet(e) {
     out.jwtParts = jwt.split('.').length;
     out.devices = loadDevices().length;
     out.trigger = ScriptApp.getProjectTriggers().some(function (tr) { return tr.getHandlerFunction() === 'tick'; });
+    out.log = loadLog();
   }
   return json(out);
 }
@@ -45,6 +46,13 @@ function doPost(e) {
 }
 
 function handle(req) {
+  // What went wrong on a phone, so it can be seen here. Text only, last 10.
+  if (req.action === 'log') {
+    var log = loadLog();
+    log.push({ t: new Date().toISOString(), m: String(req.msg || '').slice(0, 300) });
+    PropertiesService.getScriptProperties().setProperty('log', JSON.stringify(log.slice(-10)));
+    return { ok: true };
+  }
   var devices = loadDevices();
   var id = String(req.id || '');
   var key = String(req.key || '');
@@ -169,6 +177,10 @@ function makeJwt(aud) {
 function loadDevices() {
   var raw = PropertiesService.getScriptProperties().getProperty('devices');
   try { return raw ? JSON.parse(raw) : []; } catch (err) { return []; }
+}
+
+function loadLog() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('log') || '[]'); } catch (err) { return []; }
 }
 
 function saveDevices(devices) {

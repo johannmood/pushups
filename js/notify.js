@@ -60,7 +60,7 @@ async function post(body) {
     body: JSON.stringify({ id: me.id, key: me.key, ...body }),
   });
   const out = await res.json();
-  if (!out.ok) throw new Error(out.error || 'Fehler');
+  if (!out.ok) throw new Error(out.error || (out.code ? `Push-Dienst antwortet ${out.code}` : 'Fehler'));
   return out;
 }
 
@@ -169,6 +169,17 @@ async function unsubscribe() {
     await sub?.unsubscribe();
   } catch {}
   post({ action: 'unsubscribe' }).catch(() => {});
+}
+
+// A failure, sent to the script so it can be read there: the message, the
+// iOS version, this app's state. Nothing about the day.
+export function report(msg) {
+  const ios = /OS (\d+[._]\d+)/.exec(navigator.userAgent)?.[1] || '-';
+  const perm = 'Notification' in window ? Notification.permission : 'none';
+  caches.keys().then(k => k.filter(x => /^v\d+$/.test(x)).join(',')).catch(() => '?').then(v => {
+    const line = `${msg} | iOS ${ios} | ${standalone() ? 'app' : 'browser'} | perm ${perm} | ${v}`;
+    fetch(EXEC, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'log', msg: line }) }).catch(() => {});
+  });
 }
 
 export async function test() {

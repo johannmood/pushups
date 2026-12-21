@@ -168,3 +168,12 @@ test('only push services are accepted as addresses', () => {
   }
   assert.equal(s.post({ ...dev, action: 'subscribe', sub: { endpoint: 'https://fcm.googleapis.com/fcm/send/abc' }, settings }).ok, true);
 });
+
+test('a phone can leave an error line, the last 10 are kept', () => {
+  const s = appsScript({ value: berlin(12) });
+  for (let i = 0; i < 12; i++) assert.equal(s.post({ action: 'log', msg: 'Fehler ' + i + 'x'.repeat(400) }).ok, true);
+  const log = s.env.doGet({ parameter: { selftest: '1' } }).body.log;
+  assert.equal(log.length, 10);
+  assert.ok(log[9].m.startsWith('Fehler 11'));
+  assert.equal(log[9].m.length, 300);
+});

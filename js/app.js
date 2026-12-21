@@ -119,6 +119,7 @@ async function pushToggle(kind, btn) {
     pushNote = '';
   } catch (err) {
     pushNote = err.message;
+    notify.report(`${kind}: ${err.message}`);
   }
   btn.disabled = false;
   renderPush();
@@ -136,6 +137,7 @@ $('push-test').onclick = async e => {
     pushNote = 'Gesendet. Kommt in ein paar Sekunden, auch wenn die App offen ist.';
   } catch (err) {
     pushNote = err.message;
+    notify.report(`test: ${err.message}`);
   }
   btn.disabled = false;
   renderPush();
