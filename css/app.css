@@ -244,6 +244,32 @@ section h2 {
 #done .start { max-width: 520px; }
 .ghost { background: none; border: 0; color: var(--dim); }
 
+/* The camera waiting for the next set */
+.cam-warm {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(env(safe-area-inset-bottom) + 10px);
+  z-index: 5;
+  margin: 0 auto;
+  max-width: 520px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #1a1a1a;
+  border: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.cam-warm::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #30d158; }
+.cam-warm b { color: var(--ink); font-weight: 600; }
+.cam-warm button { flex: none; margin-left: auto; padding: 6px 12px; font-size: 13px; }
+#done .ghost { margin-bottom: 64px; }
+#home { padding-bottom: calc(env(safe-area-inset-bottom) + 88px); }
+
 /* Progress photos */
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .compare figure { margin: 0; }

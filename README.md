@@ -81,6 +81,19 @@ einschalten, einen Satz machen, dann "Messprotokoll teilen". Das ist eine
 JSON-Datei nur mit Zahlen pro Bild (Zeit, Größe, Sicherheit, Höhe, Phase,
 Helligkeit), kein Bild.
 
+## Kamera-Erlaubnis
+
+iOS merkt sich die Kamera-Erlaubnis für eine Web-App auf dem Home-Bildschirm
+nicht dauerhaft, auch nicht über die Safari-Einstellungen. Es fragt bei jedem
+Start der App einmal. Außerdem fragt WebKit neu, wenn etwa eine Minute lang
+keine Kamera lief (WebKit-Bugs 215884 und 178754).
+
+Darum gibt es einen Kamerastrom für die ganze App (`js/camera.js`), den Sätze
+und Fotos teilen. Nach einem Satz oder Foto bleibt er 5 Minuten an, ohne dass
+die App ein Bild auswertet; unten steht dann "Kamera noch 5 Min. an" mit
+"Aus". Verlässt du die App, ist sie sofort aus. Ein Satz innerhalb der 5
+Minuten fragt nicht neu, das erste Mal nach dem Öffnen schon.
+
 ## Plan zu 100 am Stück
 
 Ein geführtes Programm für Liegestütze (`js/plan.js`, eigene Progression):
@@ -196,7 +209,8 @@ js/app.js                 Bildschirme, Satz, Verlauf
 js/counter.js             zählt Liegestütze aus der Gesichtsgröße (reine Logik)
 js/crunch.js              zählt Crunches aus Höhe und Größe des Gesichts
 js/plan.js                Plan zu 100: Test, Sätze, Pausen, Fortschritt
-js/photos.js              Fortschrittsfotos: Kamera, Verkleinern, IndexedDB
+js/photos.js              Fortschrittsfotos: Verkleinern, IndexedDB
+js/camera.js              ein Kamerastrom für alles, bleibt 5 Minuten an
 js/tracker.js             Frontkamera und Gesichtserkennung
 js/store.js               Sätze, Ziel, Serie in localStorage
 js/sim.js                 simulierter Satz ohne Kamera (?sim=reps, dark, train, crunch)

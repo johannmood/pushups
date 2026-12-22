@@ -79,24 +79,6 @@ export async function fromFile(file) {
   return toJpeg(img, img.naturalWidth, img.naturalHeight, false);
 }
 
-export async function openCamera(video) {
-  if (!navigator.mediaDevices?.getUserMedia) throw new Error('Kamera nicht verfügbar.');
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1920 } },
-  });
-  video.srcObject = stream;
-  video.muted = true;
-  video.playsInline = true;
-  await video.play();
-  return stream;
-}
-
-export function closeCamera(video) {
-  video.srcObject?.getTracks?.().forEach(t => t.stop());
-  video.srcObject = null;
-}
-
 // The picture as seen on the screen: mirrored, like a mirror.
 export function grab(video) {
   return toJpeg(video, video.videoWidth, video.videoHeight, true);

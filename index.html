@@ -135,7 +135,7 @@
     </div>
   </section>
 
-  <p class="foot">Beim Zählen läuft die Kamera nur während eines Satzes, kein Bild wird gespeichert oder gesendet. Deine Sätze und Fotos bleiben auf diesem Handy. Mit Mitteilungen geht nur der Tagesstand (Zahl, Ziel, Serie) an ein Skript in deinem Google-Konto.<span id="version"></span></p>
+  <p class="foot">Die Kamera läuft während eines Satzes und danach noch 5 Minuten, damit iOS beim nächsten Satz nicht neu fragt. Beim Zählen wird kein Bild gespeichert oder gesendet. Deine Sätze und Fotos bleiben auf diesem Handy. Mit Mitteilungen geht nur der Tagesstand (Zahl, Ziel, Serie) an ein Skript in deinem Google-Konto.<span id="version"></span></p>
 </main>
 
 <section id="train" class="screen" hidden>
@@ -159,6 +159,8 @@
     <button class="finish" id="finish">Fertig</button>
   </div>
 </section>
+
+<p class="cam-warm" id="cam-warm" hidden><span>Kamera noch <b id="cam-left">5 Min.</b> an, damit iOS beim nächsten Satz nicht neu fragt.</span><button id="cam-off">Aus</button></p>
 
 <section id="photo" class="screen photo-screen" hidden>
   <video id="photo-video" playsinline muted></video>

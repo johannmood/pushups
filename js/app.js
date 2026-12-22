@@ -4,6 +4,7 @@ import * as store from './store.js';
 import * as notify from './notify.js';
 import * as plan from './plan.js';
 import * as photos from './photos.js';
+import * as camera from './camera.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -215,7 +216,7 @@ async function openPhoto() {
     : 'Handy anlehnen, zurücktreten, bis du ganz zu sehen bist. Der Auslöser wartet 10 Sekunden.';
   unlockAudio();
   try {
-    await photos.openCamera($('photo-video'));
+    await camera.open($('photo-video'), 'high');
   } catch (err) {
     const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
     $('photo-tip').textContent = denied ? 'Kein Kamerazugriff. In den Einstellungen erlauben.' : `Kamera geht nicht: ${err.message || err}`;
@@ -225,7 +226,7 @@ async function openPhoto() {
 function closePhoto() {
   clearInterval(countdown);
   countdown = null;
-  photos.closeCamera($('photo-video'));
+  camera.close($('photo-video'));
   if (shot) { URL.revokeObjectURL(shot.url); shot = null; }
   renderHome();
   show('home');
@@ -648,6 +649,7 @@ $('import').onchange = async e => {
 
 function show(id) {
   for (const s of ['home', 'train', 'done', 'photo', 'viewer']) $(s).hidden = s !== id;
+  renderCamWarm();
   window.scrollTo(0, 0);
 }
 
@@ -917,10 +919,10 @@ async function startSet() {
     }
     const t = await tracker();
     const video = $('video');
-    const [detector] = await Promise.all([t.loadDetector(), t.startCamera(video)]);
-    if (mine.over) { t.stopCamera(video); return; }
+    const [detector] = await Promise.all([t.loadDetector(), camera.open(video, 'low')]);
+    if (mine.over) { camera.close(video); return; }
     const stopTrack = t.track(video, detector, onFrame);
-    const stopCam = () => { stopTrack(); t.stopCamera(video); };
+    const stopCam = () => { stopTrack(); camera.close(video); };
     if (workout && !workout.cam) workout.cam = stopCam; else mine.stop = stopCam;
   } catch (err) {
     console.error(err);
@@ -984,9 +986,23 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     if (workout) stopWorkout(); else finishSet();
     if (!$('photo').hidden) closePhoto();
+    camera.stop(); // in the background iOS stops it anyway; off means off
   }
   else if (!$('home').hidden) renderHome();
 });
+
+// ---------- Camera on between sets ----------
+// A line at the bottom while the camera waits for the next set (see camera.js).
+
+function renderCamWarm() {
+  const at = camera.offAt();
+  const visible = !!at && (!$('home').hidden || !$('done').hidden);
+  $('cam-warm').hidden = !visible;
+  if (visible) $('cam-left').textContent = `${Math.max(1, Math.ceil((at - Date.now()) / 60000))} Min.`;
+}
+camera.onChange(renderCamWarm);
+setInterval(renderCamWarm, 15000);
+$('cam-off').onclick = () => camera.stop();
 
 renderHome();
 

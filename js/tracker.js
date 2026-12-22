@@ -39,32 +39,6 @@ export function loadDetector() {
   return detectorPromise;
 }
 
-export async function startCamera(video) {
-  if (!navigator.mediaDevices?.getUserMedia) {
-    throw new Error('Kamera nicht verfügbar. Die App braucht https und Safari.');
-  }
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: {
-      facingMode: 'user',
-      width: { ideal: 640 },
-      height: { ideal: 480 },
-      frameRate: { ideal: 30 },
-    },
-  });
-  video.srcObject = stream;
-  video.muted = true;
-  video.playsInline = true;
-  await video.play();
-  return stream;
-}
-
-export function stopCamera(video) {
-  const s = video.srcObject;
-  if (s) s.getTracks().forEach(tr => tr.stop());
-  video.srcObject = null;
-}
-
 // How much of each new frame goes into the blend, by how dark the picture is
 // (0 to 255). 1 is no blending. 0.3 is roughly the last four frames, which
 // took the size jitter of a face in a dark, grainy picture from 35% to 8%.
@@ -72,7 +46,8 @@ export function blendFor(luma) {
   return luma < 40 ? 0.4 : luma < 80 ? 0.6 : 1;
 }
 
-// Halves the frame, blends it with the frames before it when the picture is
+// Halves the frame (at most 320 pixels on its longest side, whatever the
+// camera delivers), blends it with the frames before it when the picture is
 // dark, and stretches its brightness. Levels are measured inside `region`
 // (in the small frame's pixels) and eased from frame to frame, so the picture
 // does not flicker and the face box keeps its size.
@@ -84,7 +59,8 @@ export function createBrightener() {
   let acc = null, darkness = 255;
 
   function apply(source, sw, sh, region) {
-    const w = Math.max(2, Math.round(sw / 2)), h = Math.max(2, Math.round(sh / 2));
+    const k = Math.min(0.5, 320 / Math.max(sw, sh));
+    const w = Math.max(2, Math.round(sw * k)), h = Math.max(2, Math.round(sh * k));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; acc = null; }
     g.drawImage(source, 0, 0, w, h);
     const img = g.getImageData(0, 0, w, h), d = img.data;

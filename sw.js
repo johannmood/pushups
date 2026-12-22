@@ -1,7 +1,7 @@
 // Keeps the whole app on the phone, so it opens without a network, and
 // shows the reminders (push).
 // Change VERSION whenever a file changes, or phones keep the old one.
-const VERSION = 'v7';
+const VERSION = 'v8';
 const STATE = 'state'; // the day's numbers, written by js/notify.js
 
 importScripts('push/due.js');
@@ -10,6 +10,7 @@ const FILES = [
   'index.html',
   'css/app.css',
   'js/app.js',
+  'js/camera.js',
   'js/counter.js',
   'js/crunch.js',
   'js/notify.js',
