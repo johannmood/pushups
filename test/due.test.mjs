@@ -77,13 +77,13 @@ const both = (push, crunch, pushStreak = 0, crunchStreak = 0) => ({
 test('with crunches: a reminder while either goal is open', () => {
   assert.deepEqual(due(settings, both(50, 10), null, at('18:00')), ['remind']);
   assert.deepEqual(due(settings, both(50, 40), null, at('18:00')), []);
-  assert.equal(text(settings, both(50, 10), at('18:00')), 'Heute offen: Crunches noch 30.');
-  assert.equal(text(settings, both(20, 0), at('18:00')), 'Heute offen: Liegestütze noch 30, Crunches noch keine (Ziel 40).');
-  assert.equal(text(settings, both(50, 40), at('18:00')), 'Ziele erreicht: 50 Liegestütze, 40 Crunches heute.');
+  assert.equal(text(settings, both(50, 10), at('18:00')), 'Heute offen: Bauchübungen noch 30.');
+  assert.equal(text(settings, both(20, 0), at('18:00')), 'Heute offen: Liegestütze noch 30, Bauchübungen noch keine (Ziel 40).');
+  assert.equal(text(settings, both(50, 40), at('18:00')), 'Ziele erreicht: 50 Liegestütze, 40 Bauchübungen heute.');
 });
 
 test('with crunches: a crunch streak at risk warns too', () => {
   assert.deepEqual(due(settings, both(50, 10, 0, 3), null, at('21:00')), ['streak']);
   assert.deepEqual(due(settings, both(50, 10, 5, 0), null, at('21:00')), []);
-  assert.equal(text(settings, both(50, 10, 5, 3), at('21:05')), 'Deine Serie von 3 Tagen reißt heute. Offen: Crunches noch 30.');
+  assert.equal(text(settings, both(50, 10, 5, 3), at('21:05')), 'Deine Serie von 3 Tagen reißt heute. Offen: Bauchübungen noch 30.');
 });

@@ -24,7 +24,7 @@
     <span class="mark">TRPD</span>
     <div class="seg ex" id="ex" role="group" aria-label="Übung">
       <button data-ex="push">Liegestütze</button>
-      <button data-ex="crunch">Crunches</button>
+      <button data-ex="crunch">Bauch</button>
     </div>
   </header>
 
@@ -42,6 +42,11 @@
   </section>
 
   <button class="start" id="start">Satz starten</button>
+  <div class="abs-row big" id="abs-start" hidden>
+    <button data-abs="crunch">Crunches</button>
+    <button data-abs="bike">Bicycle</button>
+    <button data-abs="vup">V-Ups</button>
+  </div>
   <p class="hint center" id="start-hint">Handy flach unter dein Gesicht legen, Bildschirm nach oben.</p>
 
   <section class="duo" id="duo">
@@ -165,7 +170,7 @@
     </div>
   </section>
 
-  <p class="foot">Die Kamera läuft während eines Satzes und danach noch 5 Minuten, damit iOS beim nächsten Satz nicht neu fragt. Beim Zählen wird kein Bild gespeichert oder gesendet. Deine Sätze und Fotos bleiben auf diesem Handy. Mit Mitteilungen geht der Tagesstand (Zahl, Ziel, Serie) an das Google-Skript dieser App. Zu zweit gehen dein Name und deine Tageszahlen dorthin, sichtbar für die Person mit deinem Code.<span id="version"></span></p>
+  <p class="foot">Die Kamera läuft während eines Satzes und danach noch 5 Minuten, damit iOS beim nächsten Satz nicht neu fragt. Beim Zählen wird kein Bild gespeichert oder gesendet. Bauchübungen zählt der Bewegungssensor, ohne Kamera. Deine Sätze und Fotos bleiben auf diesem Handy. Mit Mitteilungen geht der Tagesstand (Zahl, Ziel, Serie) an das Google-Skript dieser App. Zu zweit gehen dein Name und deine Tageszahlen dorthin, sichtbar für die Person mit deinem Code.<span id="version"></span></p>
 </main>
 
 <section id="train" class="screen" hidden>
@@ -185,6 +190,11 @@
   <p class="rejected" id="rejected"></p>
   <pre class="debug" id="readout" hidden></pre>
   <div class="finish-row">
+    <div class="abs-row" id="rest-abs" hidden>
+      <button data-abs="crunch">Crunches</button>
+      <button data-abs="bike">Bicycle</button>
+      <button data-abs="vup">V-Ups</button>
+    </div>
     <button class="ghost" id="stop-workout" hidden>Training beenden</button>
     <button class="finish" id="finish">Fertig</button>
   </div>

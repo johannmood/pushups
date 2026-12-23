@@ -133,7 +133,7 @@ Durchgerechnet (wer jedes Ziel schafft): von 20 am Stück etwa 11 Wochen bis
 ## Zu zweit
 
 Seit 23.12.2026: Eine Person einladen und gegenseitig sehen, wie viele
-Liegestütze und Crunches heute und in 7 Tagen zusammengekommen sind. Einer
+Liegestütze und Bauchübungen heute und in 7 Tagen zusammengekommen sind. Einer
 tippt "Einladen" und teilt den Code (8 Zeichen), die andere Person gibt ihn
 in ihrer App ein. Ein Paar hat genau zwei Plätze.
 
@@ -151,20 +151,34 @@ Paper `#F5EBD8`, Persimmon als einziger Akzent; Rubik 800 für Zahlen und die
 Marke, Newsreader für Überschriften, Outfit für alles andere. Die Schriften
 liegen in `fonts/` (SIL Open Font License), nichts wird von Google geladen.
 
-## Crunches
+## Bauch
 
-Zweite Übung, oben auf der Startseite umschalten. Eigener Tagesstand, eigenes
-Ziel, eigene Serie, eigener Verlauf; Mitteilungen nennen beide.
+Crunches, Bicycle Crunches und V-Ups, oben auf der Startseite unter "Bauch"
+oder in der Pause eines Trainings. Zusammen ein Tagesziel, eine Serie, ein
+Verlauf, eine Zahl im Vergleich zu zweit.
 
-Gemessen wird wieder das Gesicht (`js/crunch.js`): Das Handy steht an den
-Füßen, gegen etwas gelehnt, Bildschirm zu dir. Am Anfang hochkommen und kurz
-still halten, das ist "oben". Beim Ablegen rutscht das Gesicht im Bild nach
-unten und verschwindet meist hinter Knien und Bauch. Gezählt wird, wenn du
-danach wieder oben ankommst ("Wie hoch": 70, 85 oder 95 % der Höhe vom
-Anfang). Halb hoch und wieder runter: "Nicht hoch genug". Ein Gesicht, das in
-schwachem Licht kurz fehlt, ist noch kein "unten". Testen: `?sim=crunch`.
+Gezählt wird mit dem Bewegungssensor, ohne Kamera (`js/abs.js`): Handy flach
+auf der Brust, beim V-Up in beiden Händen mit gestreckten Armen. Am Anfang
+still liegen, bis es piept; ab da zählt, wie weit sich die Richtung der
+Schwerkraft dreht (locker / normal / streng):
 
-Noch nicht an einem echten Körper ausprobiert, nur mit erfundenen Bewegungen.
+| Übung | gezählt | Winkel |
+|---|---|---|
+| Crunch | hoch und zurück | 18° / 25° / 33° |
+| Bicycle | rechts und links zusammen | je Seite 10° / 15° / 22° |
+| V-Up | hoch und zurück | 50° / 70° / 90° |
+
+Wie herum das Handy liegt, ist egal. 6 Sekunden ohne neue Wiederholung beenden
+den Satz; "Fertig" will zwei Tipps, damit kein Finger aus Versehen beendet.
+In der Trainingspause läuft der Countdown weiter und piept, wenn er um ist;
+der nächste Liegestütz-Satz startet frühestens 10 s nach dem Bauch-Satz.
+
+iOS fragt beim ersten Mal nach dem Bewegungssensor. Die Winkel sind gesetzt,
+nicht an einem Körper gemessen; getestet ist nur mit erfundenen Bewegungen.
+Testen: mit `?sim=reps` auf eine Bauch-Taste tippen.
+
+Die erste Fassung zählte Crunches mit der Kamera bei den Füßen; die ist
+seit 23.12.2026 ersetzt (git: `js/crunch.js`).
 
 ## Fotos
 
@@ -241,7 +255,7 @@ Das Skript schickt nur an Apple, Google, Mozilla und Microsoft.
 index.html, css/app.css   die App, eine Seite
 js/app.js                 Bildschirme, Satz, Verlauf
 js/counter.js             zählt Liegestütze aus der Gesichtsgröße (reine Logik)
-js/crunch.js              zählt Crunches aus Höhe und Größe des Gesichts
+js/abs.js                 zählt Crunches, Bicycle und V-Ups mit dem Bewegungssensor
 js/plan.js                Plan zu 100: Test, Sätze, Pausen, Fortschritt
 js/photos.js              Fortschrittsfotos: Verkleinern, IndexedDB
 js/camera.js              ein Kamerastrom für alles, bleibt 5 Minuten an
@@ -249,7 +263,7 @@ js/tracker.js             Frontkamera und Gesichtserkennung
 js/store.js               Sätze, Ziel, Serie in localStorage
 js/duo.js                 zu zweit: Code, Tagessummen hin und her
 fonts/                    Rubik, Outfit, Newsreader (nur Latin)
-js/sim.js                 simulierter Satz ohne Kamera (?sim=reps, dark, train, crunch)
+js/sim.js                 simulierter Satz ohne Kamera und Sensor (?sim=reps, dark, train)
 js/notify.js              Mitteilungen: Erlaubnis, Anmeldung, Tagesstand melden
 push/Code.js              Apps Script: nimmt Anmeldung und Stand an, sendet Push
 push/due.js               wann eine Mitteilung fällig ist und was sie sagt

@@ -34,7 +34,7 @@ function pushupMinutes(hhmm) {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
-// Both exercises: [{ name, today, goal, streak }], crunches only when done before.
+// Both groups: [{ name, today, goal, streak }], abs only when done before.
 function pushupAll(status, clock) {
   var all = [pushupStanding(status, clock)];
   all[0].name = 'Liegestütze';
@@ -43,7 +43,7 @@ function pushupAll(status, clock) {
       day: status.day, today: status.crunch.today, goal: status.crunch.goal,
       streakBefore: status.crunch.streakBefore,
     }, clock);
-    c.name = 'Crunches';
+    c.name = 'Bauchübungen';
     all.push(c);
   }
   return all;

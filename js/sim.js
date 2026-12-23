@@ -1,4 +1,5 @@
-// A made-up set for testing the screens without a camera: ?sim=reps, ?sim=dark
+// A made-up set for testing the screens without camera or sensor: ?sim=reps,
+// ?sim=dark, ?sim=train. Ab buttons play a made-up movement with any ?sim.
 // Plays face sizes at 30 frames a second into the same onFrame the camera uses.
 
 const REF = 0.2;
@@ -22,45 +23,25 @@ const PLANS = {
 };
 const LOOP = new Set(['train']);
 
-// Crunches (?sim=crunch, phone at the feet): the face high in the picture at
-// the top, lower and then gone when lying back. A list of [kind, ms, peak]:
-// hold at the top, crunches (one only 0.6 high), then lying there.
-const CRUNCH = [
-  ['hold', 1500], ['crunch', 1600], ['crunch', 1600], ['crunch', 1600], ['half', 2600],
-  ['crunch', 1600], ['crunch', 1600], ['gone', 12000],
-];
-
-function simulateCrunch(onFrame) {
-  let i = 0, segStart = performance.now();
+// Ab work: gravity as the motion sensor would give it, 50 times a second.
+// Lies still first, does eight, then lies there (which ends the set).
+export function simulateAbs(kind, onSample, reps = 8) {
+  const t0 = performance.now(), lead = 4500, one = 2000;
   const id = setInterval(() => {
-    const now = performance.now();
-    while (i < CRUNCH.length - 1 && now - segStart > CRUNCH[i][1]) { segStart += CRUNCH[i][1]; i++; }
-    const [kind, ms] = CRUNCH[i];
-    const p = Math.min(1, (now - segStart) / ms);
-    let h = null;
-    if (kind === 'hold') h = 1;
-    else if (kind === 'crunch') {
-      // down from the top, lying a moment, back up
-      if (p < 0.3) h = 1 - p / 0.3;
-      else if (p >= 0.55) h = Math.min(1, (p - 0.55) / 0.35);
-    } else if (kind === 'half') {
-      // down, only 0.6 of the way up and back down, then all the way up
-      if (p < 0.2) h = 1 - p / 0.2;
-      else if (p >= 0.3 && p < 0.5) h = 0.6 * Math.sin(Math.PI * (p - 0.3) / 0.2);
-      else if (p >= 0.65) h = Math.min(1, (p - 0.65) / 0.25);
+    const now = performance.now(), t = now - t0 - lead;
+    let pitch = 0, roll = 0;
+    if (t > 0 && t < reps * one) {
+      const p = (t % one) / one;
+      if (kind === 'bike') { pitch = 22; roll = 30 * Math.sin(2 * Math.PI * p); }
+      else pitch = (kind === 'vup' ? 120 : 40) * Math.sin(Math.PI * p);
     }
-    if (h != null && h < 0.25) h = null; // hidden behind the knees
-    const w = (Math.random() * 2 - 1);
-    const frame = h == null
-      ? { size: null, y: null, box: null, clipped: false, score: 0, luma: 120 }
-      : { size: 0.12 * (0.75 + 0.25 * h) * (1 + w * 0.02), y: 0.3 + (1 - h) * 0.3 + w * 0.005, box: null, clipped: false, score: 0.9, luma: 120 };
-    onFrame(now, frame);
-  }, 1000 / 30);
+    const a = pitch * Math.PI / 180, b = roll * Math.PI / 180;
+    onSample(now, 9.81 * Math.sin(b), 9.81 * Math.sin(a) * Math.cos(b), -9.81 * Math.cos(a) * Math.cos(b));
+  }, 20);
   return () => clearInterval(id);
 }
 
 export function simulate(name, onFrame) {
-  if (name.startsWith('crunch')) return simulateCrunch(onFrame);
   // ?sim=dark: the same set in a dim room, the screen should light up
   const dark = name === 'dark';
   const plan = PLANS[name] || PLANS.reps;

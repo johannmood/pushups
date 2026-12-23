@@ -1,6 +1,8 @@
 // Everything is kept on the phone, in this app's local storage.
-// A set: { start, end, n, rejected, ex } with times in ms. ex is 'crunch' for
-// crunches; a set without it is push-ups (as all sets were before crunches).
+// A set: { start, end, n, rejected, ex } with times in ms. ex is 'crunch',
+// 'bike' or 'vup' for ab work; a set without it is push-ups (as all sets were
+// before there were crunches). Goals, streaks and history are kept per group:
+// 'push' and 'crunch', which is all the ab work together.
 // The plan to 100 (js/plan.js): plan: [{ at, kind, targets, done }].
 
 const KEY = 'pushups.v1';
@@ -9,8 +11,8 @@ const DEFAULTS = {
   sets: [], goal: 50, depth: 'normal', debug: false, plan: [],
   ex: 'push', goalCrunch: 50, crunchTop: 'normal',
 };
-export const EXERCISES = ['push', 'crunch'];
-const exOf = s => s.ex || 'push';
+const ABS = ['crunch', 'bike', 'vup'];
+const groupOf = s => ABS.includes(s.ex) ? 'crunch' : 'push';
 
 let data = load();
 
@@ -38,7 +40,7 @@ export function goalOf(ex) {
 }
 
 export function used(ex) {
-  return data.sets.some(s => exOf(s) === ex);
+  return data.sets.some(s => groupOf(s) === ex);
 }
 
 export function setSetting(key, value) {
@@ -63,14 +65,14 @@ export function savePlanSession(s) {
   save();
 }
 
-// Push-ups and crunches of the last n days, today first (for the partner).
+// Push-ups and ab work of the last n days, today first (for the partner).
 export function lastDays(n = 7, now = Date.now()) {
   const out = [];
   for (let j = 0; j < n; j++) out.push({ d: dayKey(addDays(now, -j)), p: 0, c: 0 });
   const byKey = new Map(out.map(o => [o.d, o]));
   for (const s of data.sets) {
     const o = byKey.get(dayKey(s.start));
-    if (o) o[exOf(s) === 'crunch' ? 'c' : 'p'] += s.n;
+    if (o) o[groupOf(s) === 'crunch' ? 'c' : 'p'] += s.n;
   }
   return out;
 }
@@ -79,7 +81,7 @@ export function lastDays(n = 7, now = Date.now()) {
 export function bestSetUntil(time) {
   const end = new Date(time); end.setHours(23, 59, 59, 999);
   let best = 0;
-  for (const s of data.sets) if (exOf(s) === 'push' && s.start <= end.getTime()) best = Math.max(best, s.n);
+  for (const s of data.sets) if (groupOf(s) === 'push' && s.start <= end.getTime()) best = Math.max(best, s.n);
   return best;
 }
 
@@ -104,7 +106,7 @@ function addDays(time, days) {
 export function stats(now = Date.now(), ex = 'push') {
   const byDay = new Map();
   let bestSet = 0;
-  const sets = data.sets.filter(s => exOf(s) === ex);
+  const sets = data.sets.filter(s => groupOf(s) === ex);
   for (const s of sets) {
     const k = dayKey(s.start);
     byDay.set(k, (byDay.get(k) || 0) + s.n);
@@ -145,7 +147,7 @@ export function importJSON(text) {
   let added = 0;
   for (const s of raw.sets) {
     if (typeof s.start === 'number' && typeof s.n === 'number' && !seen.has(s.start)) {
-      data.sets.push({ start: s.start, end: s.end ?? s.start, n: s.n, rejected: s.rejected ?? 0, ...(s.ex === 'crunch' ? { ex: 'crunch' } : {}) });
+      data.sets.push({ start: s.start, end: s.end ?? s.start, n: s.n, rejected: s.rejected ?? 0, ...(ABS.includes(s.ex) ? { ex: s.ex } : {}) });
       seen.add(s.start);
       added++;
     }

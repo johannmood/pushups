@@ -1,5 +1,5 @@
 import { createCounter, DEPTH } from './counter.js';
-import { createCrunchCounter, TOP } from './crunch.js';
+import { createAbsCounter, askMotion, watchMotion } from './abs.js';
 import * as store from './store.js';
 import * as notify from './notify.js';
 import * as plan from './plan.js';
@@ -20,15 +20,33 @@ const DEPTH_HINT = {
   normal: 'Gezählt wird ab 45 % der Höhe mit gestreckten Armen. Etwas tiefer als der rechte Winkel.',
   streng: 'Gezählt wird ab 35 % der Höhe mit gestreckten Armen. Brust fast am Boden.',
 };
-const TOP_HINT = {
-  locker: 'Gezählt wird ab 70 % der Höhe, die du am Anfang gehalten hast.',
-  normal: 'Gezählt wird ab 85 % der Höhe, die du am Anfang gehalten hast.',
-  streng: 'Gezählt wird erst, wenn du fast so hoch kommst wie am Anfang.',
+const ABS_HINT = {
+  locker: 'Eine kleine Bewegung reicht.',
+  normal: 'Schultern klar vom Boden, beim V-Up die Arme deutlich hoch.',
+  streng: 'Nur volle Wiederholungen, weit hoch.',
 };
+// The ab exercises, counted by the motion sensor (js/abs.js).
+const ABS_EX = {
+  crunch: {
+    one: 'Crunch', many: 'Crunches', go: 'Hoch, bis der Ring voll ist',
+    place: 'Leg dich hin, Handy flach auf die Brust, und halt still, bis es piept.',
+  },
+  bike: {
+    one: 'Bicycle Crunch', many: 'Bicycle Crunches', go: 'Rechts und links im Wechsel',
+    place: 'Leg dich hin, Handy flach auf die Brust, und halt still, bis es piept.',
+  },
+  vup: {
+    one: 'V-Up', many: 'V-Ups', go: 'Arme und Beine hoch zum V',
+    place: 'Leg dich hin, Handy in beide Hände, Arme gestreckt nach hinten, und halt still, bis es piept.',
+  },
+};
+// after ab work in a rest: time to put the phone back under your face
+const SETTLE_MS = 10000;
 const WEEKDAY = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 
-// The two exercises. The texts on the set screen differ; counting, history,
-// goal and streak work the same way for both.
+// Two groups, each with its own goal, streak and history: push-ups (counted
+// by the camera) and abs (counted by the motion sensor). The abs group is
+// called 'crunch' in the stored data, from when there was only the one.
 const EX = {
   push: {
     one: 'Liegestütz', many: 'Liegestütze',
@@ -38,15 +56,6 @@ const EX = {
     go: 'Runter, bis der Ring voll ist',
     afterRep: 'Runter, bis der Ring voll ist',
     shallow: 'Zu flach, nicht gezählt',
-  },
-  crunch: {
-    one: 'Crunch', many: 'Crunches',
-    hint: 'Handy an deine Füße stellen, gegen etwas gelehnt, Bildschirm zu dir. Am Anfang hochkommen und kurz still halten.',
-    search: 'Handy an deine Füße, Bildschirm zu dir. Hochkommen, Gesicht zur Kamera, kurz still halten.',
-    again: 'Hochkommen, kurz still halten',
-    go: 'Ablegen, dann hoch, bis der Ring voll ist',
-    afterRep: 'Ablegen',
-    shallow: 'Nicht hoch genug, nicht gezählt',
   },
 };
 const exNow = () => store.settings().ex === 'crunch' ? 'crunch' : 'push';
@@ -58,8 +67,13 @@ function renderHome() {
   const ex = exNow();
   const st = store.stats(Date.now(), ex);
   for (const b of $('ex').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.ex === ex));
-  $('start-hint').textContent = EX[ex].hint;
-  $('plan').hidden = ex !== 'push';
+  const bauch = ex === 'crunch';
+  $('start').hidden = bauch;
+  $('abs-start').hidden = !bauch;
+  $('start-hint').textContent = bauch
+    ? 'Handy flach auf die Brust, beim V-Up in beide Hände. Der Bewegungssensor zählt und piept.'
+    : EX.push.hint;
+  $('plan').hidden = bauch;
   $('date').textContent = new Date().toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' });
   $('today-n').textContent = st.today;
   const left = st.goal - st.today;
@@ -85,6 +99,11 @@ function renderHome() {
     time.textContent = new Date(set.start).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
     const n = document.createElement('b');
     n.textContent = set.n;
+    if (ABS_EX[set.ex]) {
+      const what = document.createElement('small');
+      what.textContent = ABS_EX[set.ex].many;
+      n.append(what);
+    }
     if (set.rejected) {
       const small = document.createElement('small');
       small.textContent = `${set.rejected} nicht gezählt`;
@@ -119,11 +138,11 @@ function renderHome() {
   chart.append(line);
 
   $('goal').textContent = st.goal;
-  $('goal-label').textContent = `Tagesziel ${EX[ex].many}`;
-  $('depth-label').textContent = ex === 'crunch' ? 'Wie hoch' : 'Wie tief';
-  const strict = ex === 'crunch' ? s.crunchTop : s.depth;
+  $('goal-label').textContent = `Tagesziel ${bauch ? 'Bauch' : 'Liegestütze'}`;
+  $('depth-label').textContent = bauch ? 'Wie weit' : 'Wie tief';
+  const strict = bauch ? s.crunchTop : s.depth;
   for (const b of $('depth').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.depth === strict));
-  $('depth-hint').textContent = (ex === 'crunch' ? TOP_HINT : DEPTH_HINT)[strict];
+  $('depth-hint').textContent = (bauch ? ABS_HINT : DEPTH_HINT)[strict];
   $('debug').setAttribute('aria-pressed', String(s.debug));
   $('trace-row').hidden = !s.debug;
   renderPush();
@@ -181,7 +200,7 @@ function renderDuo() {
   const mine = sums({ days: store.lastDays(7) }), theirs = sums(other);
   $('duo-other').textContent = other.name;
   const rows = [['Liegestütze heute', 'p'], ['Liegestütze 7 Tage', 'pw']];
-  if (mine.cw || theirs.cw) rows.push(['Crunches heute', 'c'], ['Crunches 7 Tage', 'cw']);
+  if (mine.cw || theirs.cw) rows.push(['Bauch heute', 'c'], ['Bauch 7 Tage', 'cw']);
   const body = $('duo-rows');
   body.replaceChildren();
   for (const [label, key] of rows) {
@@ -206,13 +225,15 @@ function renderDuo() {
   $('duo-info').textContent = duoNote || lead + when;
 }
 
-// One line on the result screen.
-function duoLine() {
+// One line on the result screen: the push-ups, or after ab work the abs.
+let duoKey = 'p';
+function duoLine(key = duoKey) {
+  duoKey = key;
   const other = partner();
   $('done-duo').hidden = !other;
   if (!other) return;
   const theirs = sums(other), mine = sums({ days: store.lastDays(1) });
-  $('done-duo').textContent = `Heute: du ${mine.p}, ${other.name} ${theirs.p}.`;
+  $('done-duo').textContent = `${key === 'c' ? 'Bauch heute' : 'Heute'}: du ${mine[key]}, ${other.name} ${theirs[key]}.`;
 }
 
 const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -607,34 +628,64 @@ function startWorkout() {
 
 function startRest() {
   const w = workout;
-  const ms = w.rest * 1000;
-  const end = Date.now() + ms;
+  w.restMs = w.rest * 1000;
+  w.restEnd = Date.now() + w.restMs;
+  w.ticked = {};
+  w.rang = false;
+  showRest();
+  tickRest(w);
+}
+
+const nextSetText = w => w.i < plan.SETS - 1
+  ? `Gleich Satz ${w.i + 1}: ${w.targets[w.i]}`
+  : `Gleich der letzte Satz: so viele wie möglich, mindestens ${w.targets[w.i]}`;
+
+function showRest() {
   $('train').classList.add('resting');
   $('rejected').textContent = '';
+  $('count').classList.remove('over');
+  $('plan-line').hidden = false;
   $('plan-line').textContent = 'Pause';
-  const next = w.i < plan.SETS - 1
-    ? `Gleich Satz ${w.i + 1}: ${w.targets[w.i]}`
-    : `Gleich der letzte Satz: so viele wie möglich, mindestens ${w.targets[w.i]}`;
-  setStatus(next);
+  setStatus(nextSetText(workout));
   $('finish').textContent = 'Weiter';
-  const tickRest = () => {
-    if (workout !== w) return;
-    const left = Math.max(0, end - Date.now());
-    $('count').textContent = String(Math.ceil(left / 1000));
-    setRing(left / ms);
-    if (left <= 3000 && left > 0 && !w.ticked?.[Math.ceil(left / 1000)]) {
-      (w.ticked ??= {})[Math.ceil(left / 1000)] = true;
+  $('stop-workout').hidden = false;
+  $('rest-abs').hidden = false;
+}
+
+// The countdown. While abs are being counted in the rest it only talks: the
+// next set cannot start with the phone on your chest.
+function tickRest(w) {
+  if (workout !== w) return;
+  clearTimeout(w.timer);
+  const left = Math.max(0, w.restEnd - Date.now());
+  const seconds = Math.ceil(left / 1000);
+  if (abs) {
+    $('plan-line').textContent = `${ABS_EX[abs.ex].many} · ${left > 0 ? `Pause noch ${seconds} s` : 'Pause vorbei'}`;
+    if (!left && !w.rang) { w.rang = true; beep(520, 400); }
+  } else {
+    $('count').textContent = String(seconds);
+    setRing(left / w.restMs);
+    if (left <= 3000 && left > 0 && !w.ticked[seconds]) {
+      w.ticked[seconds] = true;
       beep(660, 90);
     }
     if (left <= 0) { endRest(); return; }
-    w.timer = setTimeout(tickRest, 200);
-  };
+  }
+  w.timer = setTimeout(() => tickRest(w), 200);
+}
+
+function backToRest() {
+  const w = workout;
+  w.restEnd = Math.max(w.restEnd, Date.now() + SETTLE_MS);
+  w.restMs = Math.max(w.restMs, w.restEnd - Date.now());
   w.ticked = {};
-  tickRest();
+  showRest();
+  setStatus(`Handy wieder unter dein Gesicht. ${nextSetText(w)}`);
+  tickRest(w);
 }
 
 function endRest() {
-  if (!workout || session) return;
+  if (!workout || session || abs) return;
   clearTimeout(workout.timer);
   $('train').classList.remove('resting');
   beep(990, 220);
@@ -675,13 +726,14 @@ function finishWorkout() {
   $('train').classList.remove('resting');
   $('plan-line').hidden = true;
   $('stop-workout').hidden = true;
+  $('rest-abs').hidden = true;
   $('finish').textContent = 'Fertig';
   if (!w.done.some(n => n > 0)) { renderHome(); show('home'); return; }
   saveWorkout(w);
   const rec = { kind: w.kind, done: w.done, targets: w.targets };
   const n = plan.next(store.planSessions());
   const total = w.done.reduce((a, b) => a + b, 0);
-  duoLine();
+  duoLine('p');
   if (n.resume) { // broken off: offer to go on
     const left = plan.SETS - n.resume.done.length;
     $('done-n').textContent = total;
@@ -951,8 +1003,7 @@ function watchLight(t, f, c) {
   L.t0 ??= t;
   // A face missing right above the phone (too close to see) is no sign of
   // poor light, so those frames are left out.
-  // Lying back in a crunch hides the face too.
-  const expectLost = session.ex === 'crunch' ? c.phase === 'down' : (c.d != null && c.d <= 0.6);
+  const expectLost = c.d != null && c.d <= 0.6;
   if (f.size != null || !expectLost) L.frames.push({ t, hit: f.size != null });
   while (L.frames.length && t - L.frames[0].t > 1000) L.frames.shift();
   L.lumaAll = L.lumaAll == null ? f.luma : L.lumaAll + 0.1 * (f.luma - L.lumaAll);
@@ -991,7 +1042,7 @@ function saveTrace(s) {
     const c = s.counter.state;
     localStorage.setItem(TRACE_KEY, JSON.stringify({
       app: 'pushups', kind: 'trace', ex: s.ex, start: s.start ?? Date.now(),
-      depth: s.ex === 'crunch' ? store.settings().crunchTop : store.settings().depth,
+      depth: store.settings().depth,
       count: c.count, rejected: c.rejected, ref: c.ref, light: s.light.why || null,
       columns: ['ms', 'size', 'score', 'd', 'phase', 'luma', 'lit', 'clipped'],
       frames: s.trace,
@@ -1022,8 +1073,6 @@ function onFrame(t, f) {
   } else if (c.phase === 'rest') {
     setStatus('Wieder ganz hoch, dann weiter');
     setRing(0);
-  } else if (session.ex === 'crunch') {
-    setRing(c.phase === 'up' ? 1 : (c.h ?? 0) / c.top, c.phase === 'up');
   } else {
     const fill = (1 - c.d) / (1 - c.deep);
     setRing(c.phase === 'bottom' ? 1 : fill, c.phase === 'bottom');
@@ -1062,10 +1111,9 @@ function drawBox(box) {
 
 async function startSet() {
   const s = store.settings();
-  const ex = workout ? 'push' : exNow();
   session = {
-    ex,
-    counter: ex === 'crunch' ? createCrunchCounter({ top: TOP[s.crunchTop] }) : createCounter({ deep: DEPTH[s.depth] }),
+    ex: 'push',
+    counter: createCounter({ deep: DEPTH[s.depth] }),
     start: null,
     stop: null,
     over: false,
@@ -1080,8 +1128,9 @@ async function startSet() {
     extraTimer: null,
     seenAt: null,    // when the camera last delivered a picture
   };
-  $('train').classList.remove('lit', 'resting');
+  $('train').classList.remove('lit', 'resting', 'abs');
   $('count').classList.remove('over');
+  $('rest-abs').hidden = true;
   if (Date.now() < litUntil) setLit(true, 'vorher dunkel');
   $('plan-line').hidden = !workout;
   $('plan-line').textContent = planLine();
@@ -1101,11 +1150,10 @@ async function startSet() {
 }
 
 async function openCamera(mine) {
-  const ex = mine.ex;
   try {
     if (SIM) {
       const { simulate } = await import('./sim.js');
-      const stopSim = simulate(ex === 'crunch' && !SIM.startsWith('crunch') ? 'crunch' : SIM, onFrame);
+      const stopSim = simulate(SIM, onFrame);
       if (workout) workout.cam = stopSim; else mine.stop = stopSim;
       return;
     }
@@ -1163,9 +1211,9 @@ function finishSet(stop = false) {
     show('home');
     return;
   }
-  store.addSet({ start: s.start ?? Date.now(), end: Date.now(), n: count, rejected, ...(s.ex === 'crunch' ? { ex: 'crunch' } : {}) });
+  store.addSet({ start: s.start ?? Date.now(), end: Date.now(), n: count, rejected });
   dayChanged();
-  duoLine();
+  duoLine('p');
   const st = store.stats(Date.now(), s.ex);
   $('done-n').textContent = count;
   $('done-sub').textContent = (count === 1 ? EX[s.ex].one : EX[s.ex].many) + (rejected ? `, ${rejected} nicht gezählt` : '');
@@ -1194,15 +1242,28 @@ $('start').onclick = startSet;
 $('plan-start').onclick = startWorkout;
 $('stop-workout').onclick = stopWorkout;
 $('again').onclick = () => againAction();
+// During ab work the hands hold the phone, so a stray finger must not end the
+// set: "Fertig" wants two taps. (It also ends by itself after a few seconds.)
+function tapFinishAbs() {
+  const a = abs;
+  if (performance.now() - a.armed < 2000) { finishAbs(); return; }
+  a.armed = performance.now();
+  $('finish').textContent = 'Nochmal tippen';
+  setTimeout(() => { if (abs === a) $('finish').textContent = 'Fertig'; }, 2000);
+}
+
 $('finish').onclick = () => {
-  if (workout && !session) endRest();
+  if (abs) tapFinishAbs();
+  else if (workout && !session) endRest();
   else finishSet();
 };
+for (const b of document.querySelectorAll('[data-abs]')) b.onclick = () => startAbs(b.dataset.abs);
 $('close').onclick = () => { renderHome(); show('home'); };
 
 // Locking the phone or leaving the app ends the set with what was counted.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    finishAbs();
     if (workout) stopWorkout(); else finishSet();
     if (!$('photo').hidden) closePhoto();
     camera.stop(); // in the background iOS stops it anyway; off means off
@@ -1210,6 +1271,107 @@ document.addEventListener('visibilitychange', () => {
   else if (!$('home').hidden) renderHome();
   else duo.sync();
 });
+
+// ---------- Abs ----------
+// Phone on the chest (or in the hands), counted by the motion sensor. From the
+// overview, or in the rest between two push-up sets of a training: then the
+// camera waits and the rest countdown goes on.
+
+let abs = null;
+
+async function startAbs(ex) {
+  if (session || abs) return;
+  unlockAudio();
+  const asked = SIM ? Promise.resolve() : askMotion(); // iOS only asks within the tap
+  const mine = abs = {
+    ex, counter: createAbsCounter({ kind: ex, level: store.settings().crunchTop }),
+    start: null, stop: null, heard: false, flashTimer: null, text: ABS_EX[ex].place,
+    armed: -Infinity, // when "Fertig" was tapped once
+  };
+  $('train').classList.remove('lit', 'resting');
+  $('train').classList.add('abs');
+  $('count').classList.remove('over');
+  $('count').textContent = '0';
+  $('rejected').textContent = '';
+  $('readout').hidden = true;
+  $('rest-abs').hidden = true;
+  $('stop-workout').hidden = true;
+  $('plan-line').hidden = false;
+  $('plan-line').textContent = ABS_EX[ex].many;
+  $('finish').textContent = 'Fertig';
+  setStatus(mine.text);
+  setRing(0);
+  show('train');
+  keepAwake();
+  try {
+    await asked;
+    const sim = SIM ? await import('./sim.js') : null;
+    if (abs !== mine) return;
+    mine.stop = sim ? sim.simulateAbs(ex, onMotion) : watchMotion(onMotion);
+    setTimeout(() => { if (abs === mine && !mine.heard) setStatus('Kein Signal vom Bewegungssensor.', true); }, 2500);
+  } catch (err) {
+    if (abs === mine) setStatus(err.message, true);
+  }
+}
+
+function onMotion(t, x, y, z) {
+  if (!abs) return;
+  abs.heard = true;
+  for (const e of abs.counter.update(t, x, y, z)) {
+    if (e.type === 'calibrated') {
+      abs.start ??= Date.now();
+      beep(1200, 200);
+      abs.text = ABS_EX[abs.ex].go;
+      setStatus(abs.text);
+    } else if (e.type === 'rep') {
+      const el = $('count');
+      el.textContent = e.count;
+      el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+      beep(880, 90);
+      setStatus(abs.text);
+    } else if (e.type === 'shallow') {
+      beep(300, 160);
+      setStatus('Nicht weit genug, nicht gezählt', true);
+      $('rejected').textContent = `${e.rejected} nicht gezählt`;
+      clearTimeout(abs.flashTimer);
+      const mine = abs;
+      abs.flashTimer = setTimeout(() => { if (abs === mine) setStatus(mine.text); }, 1600);
+    } else if (e.type === 'idle') {
+      beep(660, 300);
+      finishAbs();
+      return;
+    }
+  }
+  const { fill } = abs.counter.state;
+  setRing(fill, fill >= 1);
+}
+
+function finishAbs() {
+  const a = abs;
+  if (!a) return;
+  abs = null;
+  a.stop?.();
+  clearTimeout(a.flashTimer);
+  $('train').classList.remove('abs');
+  const { count, rejected } = a.counter.state;
+  if (count) {
+    store.addSet({ start: a.start ?? Date.now(), end: Date.now(), n: count, rejected, ex: a.ex });
+    dayChanged();
+  }
+  if (workout) { backToRest(); return; }
+  letSleep();
+  if (!count) { renderHome(); show('home'); return; }
+  duoLine('c');
+  const st = store.stats(Date.now(), 'crunch');
+  const left = st.goal - st.today;
+  $('done-n').textContent = count;
+  $('done-sub').textContent = count === 1 ? ABS_EX[a.ex].one : ABS_EX[a.ex].many;
+  $('done-today').textContent = left > 0
+    ? `Bauch heute ${st.today} von ${st.goal}, noch ${left}`
+    : `Bauch heute ${st.today} von ${st.goal}, Ziel erreicht`;
+  doneButton('Noch ein Satz', () => startAbs(a.ex));
+  show('done');
+}
 
 // ---------- Camera on between sets ----------
 // A line at the bottom while the camera waits for the next set (see camera.js).

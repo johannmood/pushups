@@ -315,6 +315,18 @@ input::placeholder { color: var(--dim); opacity: 0.7; }
 .viewer { gap: 10px; }
 .viewer img { max-width: 100%; max-height: 72vh; border-radius: 12px; object-fit: contain; }
 
+/* Abs: three exercises side by side */
+.abs-row { display: flex; gap: 8px; }
+.abs-row button { flex: 1; padding: 14px 6px; font-weight: 600; white-space: nowrap; border-radius: 18px; }
+.abs-row.big { margin-top: 28px; }
+.abs-row.big button { padding: 22px 6px; font-size: 18px; background: var(--ink); color: var(--ground); border: 0; }
+#train.abs .cam { display: none; }
+/* in a rest there are more buttons below, so the ring makes room */
+#train.resting .ring { width: min(64vw, 36vh); }
+#train.resting .count { font-size: min(26vw, 15vh); }
+#train.resting { padding-bottom: calc(env(safe-area-inset-bottom) + 190px); }
+#train.lit .abs-row button { background: #F5EBD8; border-color: #EADCC0; color: #2B0F3A; }
+
 /* Zu zweit */
 .duo input { width: 100%; margin: 12px 0 10px; }
 .duo .pair { flex-wrap: wrap; }

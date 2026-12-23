@@ -1,4 +1,4 @@
-// Zu zweit: two people see each other's push-ups and crunches of the last
+// Zu zweit: two people see each other's push-ups and ab work of the last
 // seven days. Both phones report their daily totals to the app's script
 // (push/Code.js) under a shared code and get the other's back. Only a name
 // and daily totals go there: no single sets, no photos.
