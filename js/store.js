@@ -56,9 +56,23 @@ export function planSessions() {
   return data.plan || [];
 }
 
-export function addPlanSession(s) {
-  data.plan = [...(data.plan || []), s].sort((a, b) => a.at - b.at);
+// One session per start time: a training is saved after every set, and again
+// when it is finished later.
+export function savePlanSession(s) {
+  data.plan = [...(data.plan || []).filter(p => p.at !== s.at), s].sort((a, b) => a.at - b.at);
   save();
+}
+
+// Push-ups and crunches of the last n days, today first (for the partner).
+export function lastDays(n = 7, now = Date.now()) {
+  const out = [];
+  for (let j = 0; j < n; j++) out.push({ d: dayKey(addDays(now, -j)), p: 0, c: 0 });
+  const byKey = new Map(out.map(o => [o.d, o]));
+  for (const s of data.sets) {
+    const o = byKey.get(dayKey(s.start));
+    if (o) o[exOf(s) === 'crunch' ? 'c' : 'p'] += s.n;
+  }
+  return out;
 }
 
 // The biggest push-up set up to the end of that day: what you could do in a row then.

@@ -1,7 +1,7 @@
 // Keeps the whole app on the phone, so it opens without a network, and
 // shows the reminders (push).
 // Change VERSION whenever a file changes, or phones keep the old one.
-const VERSION = 'v8';
+const VERSION = 'v9';
 const STATE = 'state'; // the day's numbers, written by js/notify.js
 
 importScripts('push/due.js');
@@ -13,6 +13,7 @@ const FILES = [
   'js/camera.js',
   'js/counter.js',
   'js/crunch.js',
+  'js/duo.js',
   'js/notify.js',
   'js/photos.js',
   'js/plan.js',
@@ -20,7 +21,9 @@ const FILES = [
   'js/tracker.js',
   'push/due.js',
   'manifest.webmanifest',
-  'icons/icon.svg',
+  'fonts/rubik.woff2',
+  'fonts/outfit.woff2',
+  'fonts/newsreader.woff2',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',

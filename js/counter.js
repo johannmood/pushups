@@ -31,6 +31,12 @@ const DEFAULTS = {
   idleMs: 6000,       // no face, or face far away, this long after reps: done
   farD: 1.5,          // further than this: kneeling or standing
   alpha: 0.55,        // smoothing of the face size
+  // Until the first repetition counts, a wrong calibration (still walking to
+  // your place, looking closely at the phone) is taken back:
+  recalLostMs: 4000,  // face gone this long: calibrate anew when it is back
+  recalStill: 0.1,    // "held still": the size stays within this share
+  recalFarD: 1.18, recalFarMs: 2500,   // held still clearly above the "top"
+  recalNearD: 0.84, recalNearMs: 5000, // held still clearly below it
 };
 
 function quantile(sorted, q) {
@@ -58,6 +64,26 @@ export function createCounter(opts = {}) {
   let recent = [];      // the last few raw sizes
   let path = [];        // the last few heights, to tell up from down
   let idleFired = false;
+  let still = null;    // { s, t }: the size being held, and since when
+
+  function restart() {
+    phase = 'search'; calib = []; calibProgress = 0; ref = null; size = null; d = null;
+    rejected = 0; lostSince = null; closeSince = null; farSince = null;
+    recent = []; path = []; still = null; lostHigh = false; highRun = 0; roseHigh = false;
+  }
+
+  // Held still for long somewhere else than where "arms straight" was
+  // measured, with nothing counted yet: then this is straight arms.
+  function retake(t, ev) {
+    if (!still || Math.abs(size / still.s - 1) > o.recalStill) { still = { s: size, t }; return; }
+    const cur = ref / size;
+    const need = cur > o.recalFarD ? o.recalFarMs : cur < o.recalNearD ? o.recalNearMs : Infinity;
+    if (t - still.t < need) return;
+    ref = size; d = 1; peakD = 1; minD = 1; phase = 'up'; rejected = 0;
+    path = []; still = null; farSince = null; closeSince = null;
+    lostHigh = false; highRun = 0; roseHigh = false;
+    ev.push({ type: 'calibrated' });
+  }
 
   function adaptRef() {
     // You were higher at the top than when we calibrated: move the top up,
@@ -109,7 +135,7 @@ export function createCounter(opts = {}) {
   }
 
   function checkIdle(t, ev) {
-    if (idleFired || count + rejected === 0) return;
+    if (idleFired || count === 0) return; // nothing done yet: wait for you
     const since = Math.min(lostSince ?? Infinity, farSince ?? Infinity);
     if (since !== Infinity && t - since >= o.idleMs) {
       idleFired = true;
@@ -203,7 +229,10 @@ export function createCounter(opts = {}) {
       else { closeSince = null; step(t, cur, ev); }
       path.push({ t, d });
       while (path.length > 1 && t - path[0].t > 200) path.shift();
+      if (count === 0 && !clipped) retake(t, ev);
+      else still = null;
     } else {
+      still = null;
       lostSince = lostSince ?? t;
       // Lost while close and not on the way up: too close to see. Lost on
       // the way up is the picture's fault (poor light), not closeness.
@@ -220,6 +249,7 @@ export function createCounter(opts = {}) {
       }
     }
 
+    if (count === 0 && lostSince != null && t - lostSince >= o.recalLostMs) restart();
     checkIdle(t, ev);
     return ev;
   }

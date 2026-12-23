@@ -16,7 +16,7 @@ function noise(amount) {
 
 // Builds a trace of heights d over time and plays it into a counter.
 function run(counter, segments, { noisy = 0.02 } = {}) {
-  let t = 0;
+  let t = counter.clock ?? 0;
   const events = [];
   for (const seg of segments) {
     const frames = Math.round((seg.ms * FPS) / 1000);
@@ -33,6 +33,7 @@ function run(counter, segments, { noisy = 0.02 } = {}) {
       t += DT;
     }
   }
+  counter.clock = t;
   return events;
 }
 
@@ -239,4 +240,41 @@ test('face lost low at the bottom, then deep again: no "top not seen"', () => {
   const ev = run(c, [calibrate, move(1, 0.35, 700), hold(0.5, 100), lost(150), hold(0.38, 300), move(0.38, 1, 700), hold(1, 300)], { noisy: 0 });
   assert.equal(c.state.count, 1);
   assert.equal(c.state.rejected, 0, types(ev).join(' '));
+});
+
+// Walking away between two sets of a training, or looking at the phone while
+// it calibrates, must not leave the count dead.
+test('calibrated while still coming closer: holding at the real top fixes it', () => {
+  const c = createCounter();
+  // calibrated kneeling far away, then in position (twice as close), holding
+  run(c, [calibrate, move(1, 0.5, 600), hold(0.5, 5600)]);
+  run(c, [rep(0.15), rep(0.15), rep(0.15), hold(0.5, 300)]);
+  assert.equal(c.state.count, 3);
+});
+
+test('calibrated leaning over the phone: holding at the real top fixes it', () => {
+  const c = createCounter();
+  run(c, [calibrate, move(1, 2, 600), hold(2, 3000)]);
+  run(c, [{ d: p => 2 - 1.4 * Math.sin(Math.PI * p), ms: 1600 }, { d: p => 2 - 1.4 * Math.sin(Math.PI * p), ms: 1600 }, hold(2, 300)]);
+  assert.equal(c.state.count, 2);
+});
+
+test('gone before the first repetition: calibrates anew on return', () => {
+  const c = createCounter();
+  run(c, [calibrate, lost(150000)]);
+  assert.equal(c.state.phase, 'search');
+  run(c, [hold(1.6, 1200), { d: p => 1.6 * (1 - 0.7 * Math.sin(Math.PI * p)), ms: 1600 }, hold(1.6, 300)]);
+  assert.equal(c.state.count, 1);
+});
+
+test('a short pause at the bottom before the first repetition is kept', () => {
+  const c = createCounter();
+  run(c, [calibrate, move(1, 0.35, 700), hold(0.35, 3000), move(0.35, 1, 700), hold(1, 300)]);
+  assert.equal(c.state.count, 1);
+});
+
+test('rejected tries alone do not end the set', () => {
+  const c = createCounter();
+  const ev = run(c, [calibrate, rep(0.6), rep(0.6), lost(9000)]);
+  assert.ok(!types(ev).includes('idle'));
 });

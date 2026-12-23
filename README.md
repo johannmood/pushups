@@ -108,14 +108,48 @@ Ein geführtes Programm für Liegestütze (`js/plan.js`, eigene Progression):
   einmal; zweimal nicht geschafft: Schätzung −10 %.
 - Ein Ruhetag zwischen zwei Einheiten, 3 pro Woche. Nach 6 Trainings, nach
   mehr als 14 Tagen Pause und bei 100 ein neuer Test.
-- Ablauf am Handy: einmal hinlegen. Ein Satz mit Ziel endet von selbst, wenn
-  es erreicht ist, dann läuft die Pause als Countdown (kurzer Ton am Ende),
-  der nächste Satz startet, die Kamera bleibt an. Der letzte Satz endet,
-  wenn du aufstehst oder "Satz beenden" tippst.
+- Ablauf am Handy: einmal hinlegen. Beim Ziel eines Satzes kommt ein Ton,
+  du kannst weitermachen; 5 Sekunden ohne neue Bewegung, dann läuft die Pause
+  als Countdown, der nächste Satz startet, die Kamera bleibt an. Der letzte
+  Satz endet, wenn du aufstehst oder "Satz beenden" tippst.
+- Mehr als geplant zählt: je weiter über dem Ziel, desto schneller wächst die
+  Schätzung (höchstens +20 % auf einmal), und nie liegt sie unter dem größten
+  Satz eines geschafften Trainings.
+- Abbrechen kostet nichts: Jeder Satz wird sofort gespeichert. Ein Training
+  mit weniger als 5 Sätzen (App verlassen, "Training beenden") lässt sich am
+  selben Tag mit "Weitermachen" fortsetzen; sonst kommt es einfach noch
+  einmal, ohne leichter oder später zu werden.
+- Bis zur ersten gezählten Wiederholung eines Satzes richtet sich die App
+  neu aus: nach 4 s ohne Gesicht, oder wenn du länger still an einer anderen
+  Stelle als "oben" hältst (`retake` in `js/counter.js`). Sonst zählte nach
+  einer längeren Pause nichts mehr, weil beim Hinlaufen gemessen wurde.
+- Liefert die Kamera 4 s lang kein Bild (iOS friert sie ein), wird sie neu
+  geöffnet.
 - Jeder Satz zählt auch in Tagesstand, Serie und Mitteilungen.
 
 Durchgerechnet (wer jedes Ziel schafft): von 20 am Stück etwa 11 Wochen bis
 100, von 40 etwa 7. Testen ohne Kamera: `?sim=train&rest=3`.
+
+## Zu zweit
+
+Seit 23.12.2026: Eine Person einladen und gegenseitig sehen, wie viele
+Liegestütze und Crunches heute und in 7 Tagen zusammengekommen sind. Einer
+tippt "Einladen" und teilt den Code (8 Zeichen), die andere Person gibt ihn
+in ihrer App ein. Ein Paar hat genau zwei Plätze.
+
+Die Handys melden Name und Tagessummen an dasselbe Apps Script wie die
+Mitteilungen (`duo-*` in `push/Code.js`, Seite der App in `js/duo.js`); jeder
+Platz hat einen eigenen Schlüssel. Keine einzelnen Sätze, keine Fotos.
+Nachgesehen wird beim Öffnen, nach jedem Satz und alle 30 s auf der
+Übersicht. "Trennen" löscht die eigenen Zahlen dort. Höchstens 10 Paare,
+90 Tage unbenutzte werden vergessen.
+
+## Aussehen
+
+Seit 23.12.2026 im Stil der Royal Purple Door: Aubergine `#2B0F3A`, Bone
+Paper `#F5EBD8`, Persimmon als einziger Akzent; Rubik 800 für Zahlen und die
+Marke, Newsreader für Überschriften, Outfit für alles andere. Die Schriften
+liegen in `fonts/` (SIL Open Font License), nichts wird von Google geladen.
 
 ## Crunches
 
@@ -197,7 +231,7 @@ Pages erlaubt 10 Minuten) alte Dateien ein. Die App fragt bei jedem Öffnen
 nach einer neuen Fassung und lädt auf der Übersicht einmal neu.
 
 Ein Handy abmelden, das nichts mehr bekommen soll: im Editor
-`forgetDevices` ausführen. Es nimmt höchstens 3 Geräte an. Jedes Gerät hat
+`forgetDevices` ausführen. Es nimmt höchstens 6 Geräte an. Jedes Gerät hat
 einen eigenen Schlüssel; ein anderes kann seine Einstellungen nicht ändern.
 Das Skript schickt nur an Apple, Google, Mozilla und Microsoft.
 
@@ -213,6 +247,8 @@ js/photos.js              Fortschrittsfotos: Verkleinern, IndexedDB
 js/camera.js              ein Kamerastrom für alles, bleibt 5 Minuten an
 js/tracker.js             Frontkamera und Gesichtserkennung
 js/store.js               Sätze, Ziel, Serie in localStorage
+js/duo.js                 zu zweit: Code, Tagessummen hin und her
+fonts/                    Rubik, Outfit, Newsreader (nur Latin)
 js/sim.js                 simulierter Satz ohne Kamera (?sim=reps, dark, train, crunch)
 js/notify.js              Mitteilungen: Erlaubnis, Anmeldung, Tagesstand melden
 push/Code.js              Apps Script: nimmt Anmeldung und Stand an, sendet Push

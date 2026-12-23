@@ -5,11 +5,15 @@ import * as notify from './notify.js';
 import * as plan from './plan.js';
 import * as photos from './photos.js';
 import * as camera from './camera.js';
+import * as duo from './duo.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const SIM = params.get('sim'); // ?sim=reps plays a made-up set, for testing
 const REST_OVERRIDE = params.has('rest') ? Number(params.get('rest')) : null; // ?rest=3, for testing
+// A set of a training goes on past its target; this long without a new
+// movement and the rest begins.
+const EXTRA_MS = 5000;
 
 const DEPTH_HINT = {
   locker: 'Gezählt wird ab 55 % der Höhe, die dein Gesicht mit gestreckten Armen hat. Etwa Ellbogen im rechten Winkel.',
@@ -125,12 +129,137 @@ function renderHome() {
   renderPush();
   renderPlan();
   renderPhotos();
-  notify.changed();
+  renderDuo();
+  dayChanged();
 }
 
 for (const b of $('ex').querySelectorAll('button')) {
   b.onclick = () => { store.setSetting('ex', b.dataset.ex); renderHome(); };
 }
+
+// ---------- Zu zweit ----------
+
+const INVITED = (params.get('duo') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+let duoNote = '';
+
+const showCode = c => `${c.slice(0, 4)}-${c.slice(4)}`;
+
+// The other one and today's numbers, or null.
+function partner() {
+  const d = duo.get();
+  return d?.members?.find(m => !m.me) ?? null;
+}
+
+function sums(m) {
+  const today = store.dayKey(Date.now());
+  const week = new Set(store.lastDays(7).map(x => x.d));
+  const out = { p: 0, c: 0, pw: 0, cw: 0 };
+  for (const x of m.days || []) {
+    if (x.d === today) { out.p += x.p; out.c += x.c; }
+    if (week.has(x.d)) { out.pw += x.p; out.cw += x.c; }
+  }
+  return out;
+}
+
+function renderDuo() {
+  const d = duo.get();
+  $('duo-off').hidden = !!d;
+  $('duo-on').hidden = !d;
+  if (!d) {
+    $('duo-msg').textContent = duoNote || (INVITED
+      ? (standalone() ? '' : `Eingeladen? Erst in Safari auf Teilen und "Zum Home-Bildschirm", dann in der App den Code ${showCode(INVITED)} eingeben.`)
+      : '');
+    return;
+  }
+  const other = partner();
+  $('duo-table').hidden = !other;
+  $('duo-share').hidden = !!other;
+  if (!other) {
+    $('duo-info').textContent = duoNote || `Dein Code: ${showCode(d.code)}. Noch ist niemand dabei.`;
+    return;
+  }
+  const mine = sums({ days: store.lastDays(7) }), theirs = sums(other);
+  $('duo-other').textContent = other.name;
+  const rows = [['Liegestütze heute', 'p'], ['Liegestütze 7 Tage', 'pw']];
+  if (mine.cw || theirs.cw) rows.push(['Crunches heute', 'c'], ['Crunches 7 Tage', 'cw']);
+  const body = $('duo-rows');
+  body.replaceChildren();
+  for (const [label, key] of rows) {
+    const tr = document.createElement('tr');
+    const th = document.createElement('th');
+    th.textContent = label;
+    tr.append(th);
+    for (const [v, rival] of [[mine[key], theirs[key]], [theirs[key], mine[key]]]) {
+      const td = document.createElement('td');
+      td.textContent = v;
+      td.classList.toggle('lead', v > rival);
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+  const diff = mine.p - theirs.p;
+  const lead = diff > 0 ? `Du liegst heute ${diff} vorne.` : diff < 0 ? `${other.name} liegt heute ${-diff} vorne.` : 'Heute steht es gleich.';
+  const seen = other.updated ? new Date(other.updated) : null;
+  const when = !seen ? '' : store.dayKey(seen) === store.dayKey(Date.now())
+    ? ` Stand ${seen.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}.`
+    : ` Zuletzt am ${seen.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}.`;
+  $('duo-info').textContent = duoNote || lead + when;
+}
+
+// One line on the result screen.
+function duoLine() {
+  const other = partner();
+  $('done-duo').hidden = !other;
+  if (!other) return;
+  const theirs = sums(other), mine = sums({ days: store.lastDays(1) });
+  $('done-duo').textContent = `Heute: du ${mine.p}, ${other.name} ${theirs.p}.`;
+}
+
+const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
+async function duoDo(btn, action) {
+  btn.disabled = true;
+  duoNote = 'Einen Moment';
+  renderDuo();
+  try {
+    await action();
+    duoNote = '';
+  } catch (err) {
+    duoNote = err.message;
+  }
+  btn.disabled = false;
+  renderDuo();
+}
+
+function duoName() {
+  const name = $('duo-name').value.trim();
+  if (!name) { duoNote = 'Erst deinen Namen eintragen.'; renderDuo(); $('duo-name').focus(); }
+  return name;
+}
+
+$('duo-create').onclick = e => { const n = duoName(); if (n) duoDo(e.currentTarget, () => duo.create(n)); };
+$('duo-have').onclick = () => { $('duo-join-row').hidden = false; $('duo-code').focus(); };
+$('duo-join').onclick = e => { const n = duoName(); if (n) duoDo(e.currentTarget, () => duo.join(n, $('duo-code').value)); };
+$('duo-leave').onclick = e => {
+  if (confirm('Verbindung trennen? Deine Zahlen werden dort gelöscht.')) duoDo(e.currentTarget, () => duo.leave());
+};
+$('duo-share').onclick = async () => {
+  const d = duo.get();
+  if (!d) return;
+  const link = `${location.origin}${location.pathname}?duo=${d.code}`;
+  const text = `Liegestütze zu zweit: ${link} in Safari öffnen, auf Teilen und "Zum Home-Bildschirm" tippen, dann in der App unter "Zu zweit" den Code ${showCode(d.code)} eingeben.`;
+  if (navigator.share) {
+    try { await navigator.share({ text }); return; } catch (err) { if (err.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(text); duoNote = 'Einladung kopiert.'; }
+  catch { duoNote = text; }
+  renderDuo();
+  setTimeout(() => { duoNote = ''; renderDuo(); }, 8000);
+};
+if (INVITED) { $('duo-code').value = showCode(INVITED); $('duo-join-row').hidden = false; }
+duo.onChange(() => { if (!$('home').hidden) renderDuo(); duoLine(); });
+// While the overview is open, look in on the partner now and then.
+setInterval(() => { if (!document.hidden && !$('home').hidden) duo.sync(); }, 30000);
 
 // ---------- Photos ----------
 
@@ -361,10 +490,23 @@ function whenShort(n) {
   return n.waitDays <= 0 ? 'heute' : n.waitDays === 1 ? 'morgen' : whenText(n).replace('dran ', '');
 }
 
+// "10 · 10 · max (mind. 12)" for the sets still open
+function openSetsText(t, from) {
+  const before = t.slice(from, 4).join(' · ');
+  return (before ? `${before} · ` : '') + `max (mind. ${t[4]})`;
+}
+
 function renderPlan() {
   const n = plan.next(store.planSessions());
   const TEST_TITLE = { first: 'Erst ein Test', every: 'Zeit für einen Test', break: 'Nach der Pause: ein Test', goal: 'Versuch auf 100' };
-  if (n.kind === 'test') {
+  if (n.resume) {
+    const k = n.resume.done.length;
+    $('plan-title').textContent = `Training ${n.number}`;
+    $('plan-when').textContent = `offen, Satz ${k + 1} von ${plan.SETS}`;
+    $('plan-sets').textContent = openSetsText(n.targets, k);
+    $('plan-info').textContent = `Gemacht: ${n.resume.done.join(' · ')}. Heute kannst du weitermachen.`;
+    $('plan-start').textContent = 'Weitermachen';
+  } else if (n.kind === 'test') {
     $('plan-title').textContent = TEST_TITLE[n.why];
     $('plan-when').textContent = n.why === 'first' ? '' : whenText(n);
     $('plan-sets').textContent = 'Ein Satz, so viele wie möglich am Stück.';
@@ -423,13 +565,24 @@ function workoutTarget() {
   return workout.i < plan.SETS - 1 ? workout.targets[workout.i] : null;
 }
 
-function planLine() {
+function planLine(count = 0) {
   if (!workout) return '';
   if (workout.kind === 'test') return 'Test: so viele wie möglich am Stück';
-  const i = workout.i;
-  return i < plan.SETS - 1
-    ? `Satz ${i + 1} von ${plan.SETS} · Ziel ${workout.targets[i]}`
-    : `Satz ${plan.SETS} von ${plan.SETS} · so viele wie möglich, mind. ${workout.targets[i]}`;
+  const i = workout.i, t = workout.targets[i];
+  if (i >= plan.SETS - 1) return `Satz ${plan.SETS} von ${plan.SETS} · so viele wie möglich, mind. ${t}`;
+  const goal = count < t ? `Ziel ${t}` : count === t ? `Ziel ${t} erreicht` : `Ziel ${t} erreicht, +${count - t}`;
+  return `Satz ${i + 1} von ${plan.SETS} · ${goal}`;
+}
+
+// Past the target: each movement gives a few seconds more, then the set ends.
+function armExtra() {
+  const s = session;
+  clearTimeout(s.extraTimer);
+  s.extraTimer = setTimeout(() => {
+    if (session !== s || s.over) return;
+    beep(990, 200);
+    finishSet();
+  }, EXTRA_MS);
 }
 
 function startWorkout() {
@@ -437,14 +590,15 @@ function startWorkout() {
   const n = plan.next(store.planSessions());
   if (n.kind === 'train' && n.waitDays > 0 && !confirm('Heute ist Ruhetag. Die Muskeln werden in der Pause stärker. Trotzdem trainieren?')) return;
   unlockAudio();
+  const done = n.resume ? [...n.resume.done] : []; // a training broken off earlier today
   workout = {
     kind: n.kind,
     targets: n.kind === 'train' ? n.targets : [null],
     rest: n.kind === 'train' ? REST_OVERRIDE ?? n.rest : 0,
     number: n.number,
-    i: 0,
-    done: [],
-    at: Date.now(),
+    i: done.length,
+    done,
+    at: n.resume?.at ?? Date.now(),
     cam: null,
     timer: null,
   };
@@ -487,12 +641,21 @@ function endRest() {
   startSet();
 }
 
+// Saved after every set: nothing is lost if iOS closes the app.
+function saveWorkout(w) {
+  if (!w.done.some(n => n > 0)) return;
+  const rec = { at: w.at, kind: w.kind, done: [...w.done] };
+  if (w.kind === 'train') rec.targets = w.targets;
+  store.savePlanSession(rec);
+}
+
 // After each set of a training: on to the rest, or the end.
 function workoutSetDone(count, stop) {
   const w = workout;
-  w.done.push(count);
-  if (stop || w.i >= w.targets.length - 1) { finishWorkout(); return; }
-  w.i++;
+  if (!(stop && !count)) w.done.push(count); // broken off before the first one: that set is still to do
+  saveWorkout(w);
+  if (stop || w.done.length >= w.targets.length) { finishWorkout(); return; }
+  w.i = w.done.length;
   startRest();
 }
 
@@ -514,12 +677,21 @@ function finishWorkout() {
   $('stop-workout').hidden = true;
   $('finish').textContent = 'Fertig';
   if (!w.done.some(n => n > 0)) { renderHome(); show('home'); return; }
-  const rec = { at: w.at, kind: w.kind, done: w.done };
-  if (w.kind === 'train') rec.targets = w.targets;
-  store.addPlanSession(rec);
+  saveWorkout(w);
+  const rec = { kind: w.kind, done: w.done, targets: w.targets };
   const n = plan.next(store.planSessions());
   const total = w.done.reduce((a, b) => a + b, 0);
-  $('again').hidden = true;
+  duoLine();
+  if (n.resume) { // broken off: offer to go on
+    const left = plan.SETS - n.resume.done.length;
+    $('done-n').textContent = total;
+    $('done-sub').textContent = `Training ${w.number}: ${n.resume.done.join(' · ')}. Noch ${left === 1 ? '1 Satz' : `${left} Sätze`}.`;
+    $('done-today').textContent = 'Nichts ist verloren, du kannst heute weitermachen.';
+    doneButton('Weitermachen', startWorkout);
+    show('done');
+    return;
+  }
+  doneButton(null);
   if (w.kind === 'test') {
     $('done-n').textContent = w.done[0];
     $('done-sub').textContent = 'am Stück, Test';
@@ -530,9 +702,11 @@ function finishWorkout() {
     $('done-n').textContent = total;
     $('done-sub').textContent = `Training ${w.number}: ${w.done.join(' · ')}`;
     const ok = plan.met(rec);
+    const over = w.done.reduce((a, x, i) => a + (i < plan.SETS - 1 ? Math.max(0, x - w.targets[i]) : 0), 0);
     $('done-today').textContent = n.reached
       ? '100 am Stück. Ziel erreicht!'
-      : (ok ? 'Alles geschafft, nächstes Mal etwas mehr. ' : 'Nicht ganz, nächstes Mal dasselbe noch einmal. ')
+      : (!ok ? 'Nicht ganz, nächstes Mal dasselbe noch einmal. '
+        : over ? `Alles geschafft und ${over} mehr als geplant, die Sätze werden größer. ` : 'Alles geschafft, nächstes Mal etwas mehr. ')
         + (n.kind === 'test' ? 'Als Nächstes ein Test.' : `Nächstes Training ${whenShort(n)}.`);
   }
   show('done');
@@ -707,13 +881,16 @@ function handle(e) {
       el.textContent = e.count;
       el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
       session.restingStatus = T.afterRep;
-      setStatus(session.restingStatus);
       const target = workoutTarget();
       if (target != null && e.count >= target) {
-        beep(990, 200);
-        finishSet();
-        return;
+        // no end here: whoever can do more, does
+        if (e.count === target) beep(990, 200);
+        session.beyond = true;
+        session.restingStatus = 'Ziel erreicht. Mach weiter, wenn du kannst.';
+        el.classList.add('over');
+        $('plan-line').textContent = planLine(e.count);
       }
+      setStatus(session.restingStatus);
       break;
     }
     case 'shallow':
@@ -728,6 +905,12 @@ function handle(e) {
     case 'idle':
       finishSet();
       return;
+  }
+  if (session.beyond) armExtra();
+  // nothing counts at all: most likely the start was measured in the wrong spot
+  if (session.ex === 'push' && c.count === 0 && c.rejected >= 2) {
+    session.restingStatus = 'Zählt nicht? Oben ein paar Sekunden still halten.';
+    setStatus(session.restingStatus);
   }
   $('rejected').textContent = c.rejected ? `${c.rejected} nicht gezählt` : '';
 }
@@ -818,6 +1001,7 @@ function saveTrace(s) {
 
 function onFrame(t, f) {
   if (!session || session.over) return;
+  session.seenAt = performance.now();
   watchLight(t, f, session.counter.state);
   for (const e of session.counter.update(t, f.size, f.clipped, f.y)) {
     handle(e);
@@ -892,8 +1076,12 @@ async function startSet() {
     light: { on: false, why: null, frames: [], seen: 0, luma: null, score: null, lumaAll: null, t0: null },
     restingStatus: '',
     shown: null,
+    beyond: false,   // past the target of a training set
+    extraTimer: null,
+    seenAt: null,    // when the camera last delivered a picture
   };
   $('train').classList.remove('lit', 'resting');
+  $('count').classList.remove('over');
   if (Date.now() < litUntil) setLit(true, 'vorher dunkel');
   $('plan-line').hidden = !workout;
   $('plan-line').textContent = planLine();
@@ -908,8 +1096,12 @@ async function startSet() {
   show('train');
   keepAwake();
 
-  const mine = session;
-  if (workout?.cam) return; // the camera is still running from the last set
+  if (workout?.cam) { session.seenAt = performance.now(); return; } // still running from the last set
+  await openCamera(session);
+}
+
+async function openCamera(mine) {
+  const ex = mine.ex;
   try {
     if (SIM) {
       const { simulate } = await import('./sim.js');
@@ -921,6 +1113,7 @@ async function startSet() {
     const video = $('video');
     const [detector] = await Promise.all([t.loadDetector(), camera.open(video, 'low')]);
     if (mine.over) { camera.close(video); return; }
+    mine.seenAt = performance.now();
     const stopTrack = t.track(video, detector, onFrame);
     const stopCam = () => { stopTrack(); camera.close(video); };
     if (workout && !workout.cam) workout.cam = stopCam; else mine.stop = stopCam;
@@ -933,11 +1126,24 @@ async function startSet() {
   }
 }
 
+// iOS can freeze the picture (a call, control centre, a long break): without
+// new pictures nothing counts, so the camera is opened again.
+setInterval(() => {
+  const s = session;
+  if (!s || s.over || SIM || document.hidden || !s.seenAt) return;
+  if (performance.now() - s.seenAt < 4000) return;
+  s.seenAt = null;
+  if (workout) { workout.cam?.(); workout.cam = null; } else { s.stop?.(); s.stop = null; }
+  camera.stop();
+  openCamera(s);
+}, 2000);
+
 function finishSet(stop = false) {
   if (!session || session.over) return;
   const s = session;
   s.over = true;
   clearTimeout(s.flashTimer);
+  clearTimeout(s.extraTimer);
   s.stop?.();
   if (!workout) letSleep();
   if (s.trace.length) saveTrace(s);
@@ -945,7 +1151,7 @@ function finishSet(stop = false) {
   if (workout) {
     if (count || rejected) {
       store.addSet({ start: s.start ?? Date.now(), end: Date.now(), n: count, rejected });
-      notify.changed();
+      dayChanged();
     }
     session = null;
     workoutSetDone(count, stop);
@@ -958,7 +1164,8 @@ function finishSet(stop = false) {
     return;
   }
   store.addSet({ start: s.start ?? Date.now(), end: Date.now(), n: count, rejected, ...(s.ex === 'crunch' ? { ex: 'crunch' } : {}) });
-  notify.changed();
+  dayChanged();
+  duoLine();
   const st = store.stats(Date.now(), s.ex);
   $('done-n').textContent = count;
   $('done-sub').textContent = (count === 1 ? EX[s.ex].one : EX[s.ex].many) + (rejected ? `, ${rejected} nicht gezählt` : '');
@@ -967,14 +1174,26 @@ function finishSet(stop = false) {
     ? `Heute ${st.today} von ${st.goal}, noch ${left}`
     : `Heute ${st.today} von ${st.goal}, Ziel erreicht`;
   session = null;
-  $('again').hidden = false;
+  doneButton('Noch ein Satz', startSet);
   show('done');
+}
+
+let againAction = startSet;
+function doneButton(label, action) {
+  $('again').hidden = !label;
+  if (label) { $('again').textContent = label; againAction = action; }
+}
+
+// Today's numbers changed: the reminders and the partner get to know.
+function dayChanged() {
+  notify.changed();
+  duo.sync();
 }
 
 $('start').onclick = startSet;
 $('plan-start').onclick = startWorkout;
 $('stop-workout').onclick = stopWorkout;
-$('again').onclick = startSet;
+$('again').onclick = () => againAction();
 $('finish').onclick = () => {
   if (workout && !session) endRest();
   else finishSet();
@@ -989,6 +1208,7 @@ document.addEventListener('visibilitychange', () => {
     camera.stop(); // in the background iOS stops it anyway; off means off
   }
   else if (!$('home').hidden) renderHome();
+  else duo.sync();
 });
 
 // ---------- Camera on between sets ----------

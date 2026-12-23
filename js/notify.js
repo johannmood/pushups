@@ -8,7 +8,7 @@
 
 import * as store from './store.js';
 
-const EXEC = 'https://script.google.com/macros/s/AKfycbzRxvfw-SDPvUYM0JKUIEjz5GG0y6IZqoTHRDhZkbc7otqJYOKNS08edZGDc60nDCq2/exec';
+export const EXEC = 'https://script.google.com/macros/s/AKfycbzRxvfw-SDPvUYM0JKUIEjz5GG0y6IZqoTHRDhZkbc7otqJYOKNS08edZGDc60nDCq2/exec';
 const VAPID = 'BN6DZhxh6QSdbR5P_TrUVS_oIvLZb3Q_TyyyVMZPYJFRbP2Ru9TBoXSQBiK1sAyvLt7vqybXEM4gnFtzkN_o_Y4';
 const KEY = 'pushups.push';       // this phone's registration, never in a backup
 const STATE = 'state';            // Cache Storage name the service worker reads

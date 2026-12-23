@@ -12,7 +12,10 @@
 // A phone that should no longer get anything: run `forgetDevices`.
 
 var APP_URL = 'https://johannmood.github.io/pushups/';
-var MAX_DEVICES = 3;
+var MAX_DEVICES = 6;
+var MAX_DUOS = 10;
+var DUO_IDLE_MS = 90 * 24 * 3600 * 1000; // a pair nobody has used this long makes room
+var CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
 var TEST_GAP_MS = 20 * 1000;
 // Only real push services: this script posts to the address it is given.
 var PUSH_HOSTS = /^https:\/\/(web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com)\//;
@@ -53,6 +56,7 @@ function handle(req) {
     PropertiesService.getScriptProperties().setProperty('log', JSON.stringify(log.slice(-10)));
     return { ok: true };
   }
+  if (/^duo-/.test(req.action)) return handleDuo(req);
   var devices = loadDevices();
   var id = String(req.id || '');
   var key = String(req.key || '');
@@ -137,6 +141,99 @@ function tick() {
   } finally {
     lock.releaseLock();
   }
+}
+
+// ---------- zu zweit ----------
+// A pair is two seats under one code: { members: [{ id, hash, name, updated,
+// days: [{ d, p, c }] }] }. A phone proves its seat with its key.
+
+function handleDuo(req) {
+  var id = String(req.id || '');
+  var key = String(req.key || '');
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(id) || key.length < 32) return { ok: false, error: 'no device' };
+  var hash = sha256Hex(key);
+
+  if (req.action === 'duo-create') {
+    var codes = pruneDuos();
+    if (codes.length >= MAX_DUOS) return { ok: false, error: 'full' };
+    var code = newCode(key);
+    var duo = { created: Date.now(), members: [seatOf(req, id, hash)] };
+    saveDuo(code, duo);
+    saveCodes(codes.concat(code));
+    return { ok: true, code: code, members: publicMembers(duo, id) };
+  }
+
+  var code = String(req.code || '').toUpperCase();
+  if (!/^[A-Z0-9]{8}$/.test(code)) return { ok: false, error: 'unknown code' };
+  var duo = loadDuo(code);
+  if (!duo) return { ok: false, error: req.action === 'duo-join' ? 'unknown code' : 'gone' };
+  var at = -1;
+  for (var i = 0; i < duo.members.length; i++) if (duo.members[i].id === id) at = i;
+  if (at >= 0 && duo.members[at].hash !== hash) return { ok: false, error: 'wrong key' };
+
+  if (req.action === 'duo-join') {
+    if (at < 0 && duo.members.length >= 2) return { ok: false, error: 'taken' };
+    if (at < 0) duo.members.push(seatOf(req, id, hash));
+    saveDuo(code, duo);
+    return { ok: true, members: publicMembers(duo, id) };
+  }
+  if (at < 0) return { ok: false, error: 'not a member' };
+  if (req.action === 'duo-sync') {
+    duo.members[at] = seatOf(req, id, hash);
+    saveDuo(code, duo);
+    return { ok: true, members: publicMembers(duo, id) };
+  }
+  if (req.action === 'duo-leave') {
+    duo.members.splice(at, 1);
+    if (duo.members.length) saveDuo(code, duo);
+    else dropDuo(code);
+    return { ok: true };
+  }
+  return { ok: false, error: 'unknown action' };
+}
+
+function seatOf(req, id, hash) {
+  var name = String(req.name || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 20) || 'Ohne Namen';
+  var n = function (v) { v = Math.floor(Number(v)); return v > 0 ? Math.min(v, 100000) : 0; };
+  var days = (Array.isArray(req.days) ? req.days.slice(0, 8) : [])
+    .filter(function (x) { return x && /^\d{4}-\d{2}-\d{2}$/.test(x.d); })
+    .map(function (x) { return { d: x.d, p: n(x.p), c: n(x.c) }; });
+  return { id: id, hash: hash, name: name, updated: Date.now(), days: days };
+}
+
+// What a phone gets to see: names and totals, no ids and no keys.
+function publicMembers(duo, me) {
+  return duo.members.map(function (m) { return { me: m.id === me, name: m.name, updated: m.updated, days: m.days }; });
+}
+
+function newCode(key) {
+  var hex = sha256Hex(key + ':' + Date.now() + ':' + Math.random());
+  var out = '';
+  for (var i = 0; i < 8; i++) out += CODE_LETTERS.charAt(parseInt(hex.substr(i * 4, 4), 16) % CODE_LETTERS.length);
+  return out;
+}
+
+function loadCodes() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('duos') || '[]'); } catch (err) { return []; }
+}
+function saveCodes(codes) { PropertiesService.getScriptProperties().setProperty('duos', JSON.stringify(codes)); }
+function loadDuo(code) {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('duo_' + code) || 'null'); } catch (err) { return null; }
+}
+function saveDuo(code, duo) { PropertiesService.getScriptProperties().setProperty('duo_' + code, JSON.stringify(duo)); }
+function dropDuo(code) {
+  PropertiesService.getScriptProperties().deleteProperty('duo_' + code);
+  saveCodes(loadCodes().filter(function (c) { return c !== code; }));
+}
+
+// Forgets pairs nobody has used for a long time; returns the codes in use.
+function pruneDuos() {
+  loadCodes().forEach(function (code) {
+    var duo = loadDuo(code);
+    var used = duo && duo.members.some(function (m) { return Date.now() - m.updated < DUO_IDLE_MS; });
+    if (!used) dropDuo(code);
+  });
+  return loadCodes();
 }
 
 // ---------- web push ----------

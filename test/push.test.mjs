@@ -189,3 +189,50 @@ test('a phone can leave an error line, the last 10 are kept', () => {
   assert.ok(log[9].m.startsWith('Fehler 11'));
   assert.equal(log[9].m.length, 300);
 });
+
+// ---------- zu zweit ----------
+
+const ann = { id: 'ann-0000-0000-0000', key: 'a'.repeat(48) };
+const ben = { id: 'ben-0000-0000-0000', key: 'b'.repeat(48) };
+const eve = { id: 'eve-0000-0000-0000', key: 'e'.repeat(48) };
+const day = (p, c = 0) => [{ d: '2026-12-21', p, c }];
+
+test('a pair: create, join, see each other, leave', () => {
+  const now = { value: berlin(10) };
+  const s = appsScript(now);
+  const made = s.post({ action: 'duo-create', ...ann, name: 'Ann', days: day(30) });
+  assert.equal(made.ok, true);
+  assert.match(made.code, /^[A-Z0-9]{8}$/);
+  const joined = s.post({ action: 'duo-join', ...ben, code: made.code.toLowerCase(), name: 'Ben <b>', days: day(12, 5) });
+  assert.equal(joined.ok, true);
+  assert.deepEqual(joined.members.map(m => [m.me, m.name, m.days[0].p]), [[false, 'Ann', 30], [true, 'Ben b', 12]]);
+  assert.ok(!JSON.stringify(joined).includes(ann.id), 'no ids of the other');
+  const seen = s.post({ action: 'duo-sync', ...ann, code: made.code, name: 'Ann', days: day(45) });
+  assert.equal(seen.members.find(m => !m.me).days[0].c, 5);
+  assert.equal(seen.members.find(m => m.me).days[0].p, 45);
+  assert.equal(s.post({ action: 'duo-leave', ...ben, code: made.code }).ok, true);
+  assert.equal(s.post({ action: 'duo-sync', ...ann, code: made.code, days: day(45) }).members.length, 1);
+  s.post({ action: 'duo-leave', ...ann, code: made.code });
+  assert.equal(s.post({ action: 'duo-sync', ...ann, code: made.code }).error, 'gone');
+  assert.equal(s.props.get('duos'), '[]');
+});
+
+test('a pair takes no third, no wrong key and no stranger', () => {
+  const s = appsScript({ value: berlin(10) });
+  const { code } = s.post({ action: 'duo-create', ...ann, name: 'Ann' });
+  s.post({ action: 'duo-join', ...ben, code, name: 'Ben' });
+  assert.equal(s.post({ action: 'duo-join', ...eve, code, name: 'Eve' }).error, 'taken');
+  assert.equal(s.post({ action: 'duo-sync', ...eve, code }).error, 'not a member');
+  assert.equal(s.post({ action: 'duo-sync', ...ann, key: 'x'.repeat(48), code }).error, 'wrong key');
+  assert.equal(s.post({ action: 'duo-join', ...eve, code: 'AAAAAAAA', name: 'Eve' }).error, 'unknown code');
+});
+
+test('at most ten pairs, unused ones make room', () => {
+  const now = { value: berlin(10) };
+  const s = appsScript(now);
+  for (let i = 0; i < 10; i++) assert.equal(s.post({ action: 'duo-create', ...ann, name: 'Ann' }).ok, true);
+  assert.equal(s.post({ action: 'duo-create', ...ann, name: 'Ann' }).error, 'full');
+  now.value += 91 * 864e5;
+  assert.equal(s.post({ action: 'duo-create', ...ann, name: 'Ann' }).ok, true);
+  assert.equal(JSON.parse(s.props.get('duos')).length, 1);
+});

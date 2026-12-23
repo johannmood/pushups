@@ -50,7 +50,7 @@ test('targets missed: the same again, twice missed: easier', () => {
   const again = next(s, at(6));
   assert.deepEqual(again.targets, before.targets, 'same targets after one miss');
   assert.equal(again.repeat, true);
-  s.push({ at: at(6), kind: 'train', targets: again.targets, done: [5] }); // stopped early
+  s.push({ at: at(6), kind: 'train', targets: again.targets, done: [5, 5, 5, 5, 5] }); // all five, too few
   assert.ok(replay(s).est < replay(s.slice(0, 2)).est, 'easier after two misses');
 });
 
@@ -105,4 +105,56 @@ test('following the plan from 20 reaches 100 in a sensible time', () => {
 test('100 in a test is the goal', () => {
   const s = [testS(0, 100)];
   assert.equal(replay(s).reached, true);
+});
+
+test('more than planned in the sets: the next training is clearly bigger', () => {
+  const s = [testS(0, 20)];
+  const n = next(s, at(2));
+  const done = n.targets.map((x, i) => (i < 4 ? x + 4 : x));
+  s.push({ at: at(2), kind: 'train', targets: n.targets, done });
+  const plain = [testS(0, 20)];
+  plain.push(trainS(plain, 2));
+  assert.ok(replay(s).est > replay(plain).est + 1);
+  assert.ok(replay(s).est <= 24.0001, 'at most 20 % at once');
+  assert.ok(next(s, at(4)).targets[0] > next(plain, at(4)).targets[0]);
+});
+
+test('a set bigger than the estimate shows what you can do in a row', () => {
+  const s = [testS(0, 20)];
+  const n = next(s, at(2));
+  s.push({ at: at(2), kind: 'train', targets: n.targets, done: [28, 12, 10, 10, 12] });
+  assert.equal(replay(s).est, 28);
+  assert.equal(replay(s).best, 28);
+});
+
+test('broken off after two sets: finish it the same day', () => {
+  const s = [testS(0, 20)];
+  const n = next(s, at(2));
+  s.push({ at: at(2), kind: 'train', targets: n.targets, done: [10, 12] });
+  const again = next(s, at(2) + 36e5);
+  assert.equal(again.kind, 'train');
+  assert.equal(again.waitDays, 0);
+  assert.equal(again.number, 1);
+  assert.deepEqual(again.resume, { at: at(2), done: [10, 12] });
+  assert.deepEqual(again.targets, n.targets);
+});
+
+test('broken off and not finished: it comes again, nothing gets easier or later', () => {
+  const s = [testS(0, 20)];
+  const n = next(s, at(2));
+  s.push({ at: at(2), kind: 'train', targets: n.targets, done: [10, 12] });
+  const tomorrow = next(s, at(3));
+  assert.equal(tomorrow.resume, undefined);
+  assert.equal(tomorrow.waitDays, 0);
+  assert.deepEqual(tomorrow.targets, n.targets);
+  assert.equal(replay(s).est, 20);
+  assert.equal(replay(s).fails, 0);
+});
+
+test('zeros for sets that never happened are not a finished training', () => {
+  const s = [testS(0, 20)];
+  const n = next(s, at(2));
+  s.push({ at: at(2), kind: 'train', targets: n.targets, done: [10, 12, 0, 0, 0] });
+  assert.deepEqual(next(s, at(2)).resume.done, [10, 12]);
+  assert.equal(next(s, at(2)).waitDays, 0);
 });
