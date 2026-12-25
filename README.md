@@ -159,8 +159,9 @@ Doppelte wird das Tagesziel nie, der Rest verfällt. Mehr als verlangt wird
 nicht angespart. Die Serie bleibt, wenn der fehlende Rest am direkt folgenden
 Tag nachgeholt wird; sonst reißt sie, das Fehlende steht trotzdem noch da.
 
-Gerechnet wird in `js/store.js` aus den gespeicherten Sätzen, ab dem Tag
-`carryFrom` (erster Start mit dieser Fassung), ältere Tage zählen wie früher.
+Gerechnet wird in `js/store.js` aus den gespeicherten Sätzen, ab dem
+24.12.2026 (`CARRY_FROM`, auf Wunsch der Tag vor der Einführung) oder ab dem
+ersten Liegestütz, falls später. Ältere Tage zählen wie früher.
 Fürs Erinnern meldet das Handy dem Skript mit, wie die nächsten zwei Tage ohne
 weitere Liegestütze aussehen (`next`, `later`).
 

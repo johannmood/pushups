@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 const box = new Map();
 globalThis.localStorage = { getItem: k => box.get(k) ?? null, setItem: (k, v) => box.set(k, String(v)) };
 
-const noon = d => new Date(2026, 11, d, 12).getTime(); // December 2026
+const noon = d => new Date(2027, 0, d, 12).getTime(); // January 2027, well after it came in
+const dec = d => new Date(2026, 11, d, 12).getTime(); // December 2026, when it came in
 let n = 0;
 // days: { 10: 50, 11: 30 } push-ups per day of the month
-async function phone(days, extra = {}) {
-  const sets = Object.entries(days).filter(([, v]) => v).map(([d, v]) => ({ start: noon(Number(d)), end: noon(Number(d)), n: v, rejected: 0 }));
-  box.set('pushups.v1', JSON.stringify({ sets, carryFrom: '2026-12-10', ...extra }));
+async function phone(days, extra = {}, day = noon) {
+  const sets = Object.entries(days).filter(([, v]) => v).map(([d, v]) => ({ start: day(Number(d)), end: day(Number(d)), n: v, rejected: 0 }));
+  box.set('pushups.v1', JSON.stringify({ sets, ...extra }));
   return import(`../js/store.js?${n++}`);
 }
 
@@ -64,10 +65,13 @@ test('a day with nothing at all can be saved with a double day', async () => {
   assert.equal(s.stats(noon(12)).streak, 3);
 });
 
-test('days before it came in are left alone', async () => {
-  const s = await phone({ 1: 10, 8: 50, 9: 50 }, { carryFrom: '2026-12-10' });
-  assert.equal(s.stats(noon(10)).goal, 50);
-  assert.equal(s.stats(noon(10)).streak, 2);
+test('the day before it came in counts, earlier ones are left alone', async () => {
+  // the phone may have noted a later start of its own: that one no longer counts
+  const s = await phone({ 21: 10, 22: 50, 23: 50, 24: 30 }, { carryFrom: '2026-12-25' }, dec);
+  assert.equal(s.stats(dec(23)).goal, 50);
+  assert.equal(s.stats(dec(23)).streak, 2);
+  assert.equal(s.stats(dec(25)).goal, 70);
+  assert.equal(s.stats(dec(25)).streak, 2); // 22nd and 23rd, the 24th can still be saved
 });
 
 test('a new phone owes nothing before its first push-up', async () => {
@@ -80,10 +84,4 @@ test('a new phone owes nothing before its first push-up', async () => {
 test('abs are not made up', async () => {
   const s = await phone({}, { sets: [{ start: noon(10), end: noon(10), n: 10, ex: 'vup' }] });
   assert.equal(s.stats(noon(11), 'crunch').goal, 50);
-});
-
-test('the day it came in is written down once', async () => {
-  box.set('pushups.v1', JSON.stringify({ sets: [] }));
-  const s = await import(`../js/store.js?${n++}`);
-  assert.equal(JSON.parse(box.get('pushups.v1')).carryFrom, s.dayKey(Date.now()));
 });

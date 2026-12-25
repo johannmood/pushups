@@ -21,8 +21,6 @@ export function dayKey(time) {
 }
 
 let data = load();
-// Catching up counts from the day it came in: what was missed before is left alone.
-if (!data.carryFrom) { data.carryFrom = dayKey(Date.now()); save(); }
 
 function load() {
   try {
@@ -107,11 +105,14 @@ function addDays(time, days) {
 
 // Push-ups left over are made up: what was missing from a day's target comes on
 // top of the next day's goal, and a target is never more than twice the goal.
-// Counted from data.carryFrom, or from the first push-up if that is later.
+// Counted from CARRY_FROM, or from the first push-up if that is later.
+// Catching up came in on 25.12.2026 and counts the day before with it; what
+// was missed earlier is left alone.
+const CARRY_FROM = '2026-12-24';
 function raisedTargets(byDay, goal, first, now) {
   const targets = new Map();
   if (!first) return targets;
-  const from = first > data.carryFrom ? first : data.carryFrom;
+  const from = first > CARRY_FROM ? first : CARRY_FROM;
   const last = dayKey(now);
   let owed = 0;
   for (let t = new Date(`${from}T12:00:00`).getTime(); dayKey(t) <= last; t = addDays(t, 1)) {
@@ -181,8 +182,6 @@ export function importJSON(text) {
     }
   }
   data.sets.sort((a, b) => a.start - b.start);
-  // on a new phone, days made up before the backup keep counting
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw.carryFrom) && raw.carryFrom < data.carryFrom) data.carryFrom = raw.carryFrom;
   if (Array.isArray(raw.plan)) {
     const had = new Set((data.plan || []).map(p => p.at));
     data.plan = [...(data.plan || []), ...raw.plan.filter(p => typeof p.at === 'number' && !had.has(p.at))].sort((a, b) => a.at - b.at);
