@@ -5,9 +5,12 @@
 //
 // status, as the phone reports it after every change:
 //   { day: 'YYYY-MM-DD', today: 20, goal: 50, streakBefore: 4,
-//     crunch: { today: 10, goal: 50, streakBefore: 0 } }
+//     crunch: { today: 10, goal: 50, streakBefore: 0 },
+//     next: { goal: 80, streak: 4 }, later: { goal: 100, streak: 4 } }
 //   streakBefore = days in a row up to the day before `day` with the goal met
-//   today/goal/streakBefore are the push-ups; crunch only once crunches were done
+//   today/goal/streakBefore are the push-ups; crunch only once ab work was done
+//   next/later: the push-ups on the two days after `day` with nothing more
+//   done (what is left over gets made up, so the goal rises)
 // settings:
 //   { remindOn: true, remind: '18:00', streakOn: true, streakAt: '21:00' }
 // clock, in the phone's time zone:
@@ -21,6 +24,11 @@ function pushupStanding(status, clock) {
   if (!status || !status.day) return { today: 0, goal: goal, streak: 0 };
   if (status.day === clock.day) {
     return { today: status.today || 0, goal: goal, streak: status.streakBefore || 0 };
+  }
+  if (status.next && status.later) {
+    var ago = Math.round((Date.parse(clock.day) - Date.parse(status.day)) / 864e5);
+    if (ago === 1) return { today: 0, goal: status.next.goal, streak: status.next.streak };
+    if (ago >= 2) return { today: 0, goal: status.later.goal, streak: ago === 2 ? status.later.streak : 0 };
   }
   if (status.day === clock.yesterday) {
     var met = (status.today || 0) >= goal;

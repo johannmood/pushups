@@ -50,6 +50,12 @@ function status(now = Date.now()) {
     return { today: st.today, goal: st.goal, streakBefore: st.today >= st.goal ? st.streak - 1 : st.streak };
   };
   const out = { day: store.dayKey(now), ...one('push') };
+  // What the next two days look like if nothing more happens. The server does
+  // not know the history, so it cannot work out the catching up itself.
+  const noon = new Date(now).setHours(12, 0, 0, 0);
+  const ahead = days => { const st = store.stats(noon + days * 864e5, 'push'); return { goal: st.goal, streak: st.streak }; };
+  out.next = ahead(1);
+  out.later = ahead(2);
   if (store.used('crunch')) out.crunch = one('crunch');
   return out;
 }

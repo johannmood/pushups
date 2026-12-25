@@ -300,6 +300,11 @@ function cleanStatus(s) {
     day: /^\d{4}-\d{2}-\d{2}$/.test(s.day || '') ? s.day : '',
     today: n(s.today, 100000), goal: Math.max(1, n(s.goal, 100000)), streakBefore: n(s.streakBefore, 100000),
   };
+  ['next', 'later'].forEach(function (k) {
+    if (s[k] && typeof s[k] === 'object') {
+      out[k] = { goal: Math.max(1, n(s[k].goal, 100000)), streak: n(s[k].streak, 100000) };
+    }
+  });
   if (s.crunch && typeof s.crunch === 'object') {
     out.crunch = {
       today: n(s.crunch.today, 100000), goal: Math.max(1, n(s.crunch.goal, 100000)),

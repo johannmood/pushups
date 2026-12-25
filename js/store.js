@@ -14,7 +14,15 @@ const DEFAULTS = {
 const ABS = ['crunch', 'bike', 'vup'];
 const groupOf = s => ABS.includes(s.ex) ? 'crunch' : 'push';
 
+const pad = n => String(n).padStart(2, '0');
+export function dayKey(time) {
+  const d = new Date(time);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 let data = load();
+// Catching up counts from the day it came in: what was missed before is left alone.
+if (!data.carryFrom) { data.carryFrom = dayKey(Date.now()); save(); }
 
 function load() {
   try {
@@ -90,12 +98,6 @@ export function removeSet(start) {
   save();
 }
 
-const pad = n => String(n).padStart(2, '0');
-export function dayKey(time) {
-  const d = new Date(time);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
 function addDays(time, days) {
   const d = new Date(time);
   d.setHours(12, 0, 0, 0); // noon: safe across daylight saving changes
@@ -103,6 +105,24 @@ function addDays(time, days) {
   return d.getTime();
 }
 
+// Push-ups left over are made up: what was missing from a day's target comes on
+// top of the next day's goal, and a target is never more than twice the goal.
+// Counted from data.carryFrom, or from the first push-up if that is later.
+function raisedTargets(byDay, goal, first, now) {
+  const targets = new Map();
+  if (!first) return targets;
+  const from = first > data.carryFrom ? first : data.carryFrom;
+  const last = dayKey(now);
+  let owed = 0;
+  for (let t = new Date(`${from}T12:00:00`).getTime(); dayKey(t) <= last; t = addDays(t, 1)) {
+    const k = dayKey(t);
+    targets.set(k, goal + owed);
+    owed = Math.min(goal, Math.max(0, goal + owed - (byDay.get(k) || 0)));
+  }
+  return targets;
+}
+
+// goal is today's target, base the daily goal as set, owed the difference.
 export function stats(now = Date.now(), ex = 'push') {
   const byDay = new Map();
   let bestSet = 0;
@@ -112,27 +132,35 @@ export function stats(now = Date.now(), ex = 'push') {
     byDay.set(k, (byDay.get(k) || 0) + s.n);
     bestSet = Math.max(bestSet, s.n);
   }
-  const goal = goalOf(ex);
+  const base = goalOf(ex);
   const todayKey = dayKey(now);
   const today = byDay.get(todayKey) || 0;
+  const targets = ex === 'push' ? raisedTargets(byDay, base, sets[0] && dayKey(sets[0].start), now) : new Map();
+  const at = j => dayKey(addDays(now, j));
+  const goalOn = k => targets.get(k) ?? base;
+  const met = j => (byDay.get(at(j)) || 0) >= goalOn(at(j));
+  // A day counts when its target was reached, or made up the very next day.
+  const counts = j => met(j) || (j < 0 && targets.has(at(j)) && met(j + 1));
+  const goal = goalOn(todayKey);
 
-  // Days in a row with the goal reached. Today counts once it is reached;
-  // until then the run from yesterday is still alive.
+  // Days in a row that count. Today counts once its target is reached; until
+  // then the run is still alive, and a short yesterday can still be made up.
   let streak = 0;
-  let i = today >= goal ? 0 : -1;
-  while ((byDay.get(dayKey(addDays(now, i))) || 0) >= goal) { streak++; i--; }
+  let i = met(0) ? 0 : -1;
+  if (!met(0) && !met(-1) && targets.has(at(-1))) i = -2;
+  while (counts(i)) { streak++; i--; }
 
   const days = [];
   for (let j = -13; j <= 0; j++) {
     const k = dayKey(addDays(now, j));
-    days.push({ key: k, n: byDay.get(k) || 0, time: addDays(now, j) });
+    days.push({ key: k, n: byDay.get(k) || 0, time: addDays(now, j), met: counts(j) });
   }
   const week = days.slice(-7).reduce((a, d) => a + d.n, 0);
   const bestDay = Math.max(0, ...byDay.values());
   const total = sets.reduce((a, s) => a + s.n, 0);
   const todaySets = sets.filter(s => dayKey(s.start) === todayKey).reverse();
 
-  return { goal, today, streak, week, bestSet, bestDay, total, days, todaySets };
+  return { goal, base, owed: goal - base, today, streak, week, bestSet, bestDay, total, days, todaySets };
 }
 
 export function exportJSON() {
@@ -153,6 +181,8 @@ export function importJSON(text) {
     }
   }
   data.sets.sort((a, b) => a.start - b.start);
+  // on a new phone, days made up before the backup keep counting
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw.carryFrom) && raw.carryFrom < data.carryFrom) data.carryFrom = raw.carryFrom;
   if (Array.isArray(raw.plan)) {
     const had = new Set((data.plan || []).map(p => p.at));
     data.plan = [...(data.plan || []), ...raw.plan.filter(p => typeof p.at === 'number' && !had.has(p.at))].sort((a, b) => a.at - b.at);

@@ -76,7 +76,7 @@ test('register, report, and the tick sends once at the reminder time', () => {
   const now = { value: berlin(12) };
   const s = appsScript(now);
   assert.equal(s.post({ ...dev, action: 'subscribe', sub, settings }).ok, true);
-  assert.equal(s.post({ ...dev, action: 'status', status: { day: '2026-12-21', today: 20, goal: 50, streakBefore: 2 } }).ok, true);
+  assert.equal(s.post({ ...dev, action: 'status', status: { day: '2026-12-21', today: 20, goal: 50, streakBefore: 2, next: { goal: 80, streak: 2 }, later: { goal: 100, streak: 0, x: 'y' } } }).ok, true);
   now.value = berlin(17, 45); s.env.tick();
   assert.equal(s.sent.length, 0);
   now.value = berlin(18, 0); s.env.tick();
@@ -235,4 +235,14 @@ test('at most ten pairs, unused ones make room', () => {
   now.value += 91 * 864e5;
   assert.equal(s.post({ action: 'duo-create', ...ann, name: 'Ann' }).ok, true);
   assert.equal(JSON.parse(s.props.get('duos')).length, 1);
+});
+
+test('after a short day the streak warning still goes out', () => {
+  const now = { value: berlin(21) };
+  const s = appsScript(now);
+  s.post({ ...dev, action: 'subscribe', sub, settings, status: {
+    day: '2026-12-20', today: 30, goal: 50, streakBefore: 4, next: { goal: 70, streak: 4 }, later: { goal: 100, streak: 0 },
+  } });
+  s.env.tick();
+  assert.equal(s.sent.length, 1);
 });

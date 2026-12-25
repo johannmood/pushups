@@ -78,6 +78,10 @@ function renderHome() {
   $('today-n').textContent = st.today;
   const left = st.goal - st.today;
   $('today-goal').textContent = left > 0 ? `von ${st.goal} heute, noch ${left}` : `von ${st.goal} heute, Ziel erreicht`;
+  $('owed').hidden = !st.owed;
+  $('owed').textContent = left > 0
+    ? `${st.base} plus ${st.owed} zum Nachholen. Schaffst du heute alle ${st.goal}, zählt auch gestern für die Serie.`
+    : 'Nachgeholt, gestern zählt mit.';
   $('today-bar').style.width = `${Math.min(100, (st.today / st.goal) * 100)}%`;
   $('today-bar').parentElement.classList.toggle('reached', st.today >= st.goal);
   $('streak').textContent = st.streak === 1 ? '1 Tag' : `${st.streak} Tage`;
@@ -120,10 +124,10 @@ function renderHome() {
 
   const chart = $('chart');
   chart.replaceChildren();
-  const max = Math.max(st.goal, ...st.days.map(d => d.n)) * 1.1;
+  const max = Math.max(st.base, ...st.days.map(d => d.n)) * 1.1;
   st.days.forEach((d, i) => {
     const col = document.createElement('div');
-    col.className = 'col' + (d.n >= st.goal ? ' met' : '') + (i === st.days.length - 1 ? ' today' : '');
+    col.className = 'col' + (d.met ? ' met' : '') + (i === st.days.length - 1 ? ' today' : '');
     col.title = `${d.key}: ${d.n}`;
     const bar = document.createElement('i');
     bar.style.height = `${(d.n / max) * 100}%`;
@@ -134,10 +138,12 @@ function renderHome() {
   });
   const line = document.createElement('div');
   line.className = 'goal';
-  line.style.bottom = `calc(20px + (100% - 20px) * ${st.goal / max})`;
+  line.style.bottom = `calc(20px + (100% - 20px) * ${st.base / max})`;
   chart.append(line);
 
-  $('goal').textContent = st.goal;
+  $('goal').textContent = st.base;
+  $('goal-hint').hidden = bauch;
+  $('goal-hint').textContent = `Was an einem Tag fehlt, kommt am nächsten dazu. Mehr als ${2 * st.base} werden es nie.`;
   $('goal-label').textContent = `Tagesziel ${bauch ? 'Bauch' : 'Liegestütze'}`;
   $('depth-label').textContent = bauch ? 'Wie weit' : 'Wie tief';
   const strict = bauch ? s.crunchTop : s.depth;

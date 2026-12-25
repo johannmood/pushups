@@ -151,6 +151,19 @@ Paper `#F5EBD8`, Persimmon als einziger Akzent; Rubik 800 für Zahlen und die
 Marke, Newsreader für Überschriften, Outfit für alles andere. Die Schriften
 liegen in `fonts/` (SIL Open Font License), nichts wird von Google geladen.
 
+## Nachholen
+
+Nur Liegestütze (seit 25.12.2026): Was an einem Tag zum Ziel fehlt, kommt am
+nächsten Tag dazu, z. B. 30 von 50 gemacht, dann morgen 70. Mehr als das
+Doppelte wird das Tagesziel nie, der Rest verfällt. Mehr als verlangt wird
+nicht angespart. Die Serie bleibt, wenn der fehlende Rest am direkt folgenden
+Tag nachgeholt wird; sonst reißt sie, das Fehlende steht trotzdem noch da.
+
+Gerechnet wird in `js/store.js` aus den gespeicherten Sätzen, ab dem Tag
+`carryFrom` (erster Start mit dieser Fassung), ältere Tage zählen wie früher.
+Fürs Erinnern meldet das Handy dem Skript mit, wie die nächsten zwei Tage ohne
+weitere Liegestütze aussehen (`next`, `later`).
+
 ## Bauch
 
 Crunches, Bicycle Crunches und V-Ups, oben auf der Startseite unter "Bauch"

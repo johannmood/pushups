@@ -87,3 +87,16 @@ test('with crunches: a crunch streak at risk warns too', () => {
   assert.deepEqual(due(settings, both(50, 10, 5, 0), null, at('21:00')), []);
   assert.equal(text(settings, both(50, 10, 5, 3), at('21:05')), 'Deine Serie von 3 Tagen reißt heute. Offen: Bauchübungen noch 30.');
 });
+
+test('the next day asks for what was left over', () => {
+  const status = { day: '2026-12-20', today: 30, goal: 50, streakBefore: 4, next: { goal: 70, streak: 4 }, later: { goal: 100, streak: 0 } };
+  assert.equal(text(settings, status, at('18:00')), 'Heute noch keine. Dein Ziel: 70.');
+  // the streak can still be saved, so it is still warned about
+  assert.deepEqual(due(settings, status, null, at('21:00')), ['streak']);
+});
+
+test('two days without a report', () => {
+  const status = { day: '2026-12-19', today: 50, goal: 50, streakBefore: 4, next: { goal: 50, streak: 5 }, later: { goal: 100, streak: 5 } };
+  assert.equal(text(settings, status, at('21:00')), 'Deine Serie von 5 Tagen reißt heute. Noch 100 bis 100.');
+  assert.equal(text(settings, status, at('21:00', '2026-12-25')), 'Heute noch keine. Dein Ziel: 100.');
+});
